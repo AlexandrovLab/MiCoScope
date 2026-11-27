@@ -206,6 +206,75 @@ process applyValidationMask {
     """
 }
 
+// Digests of the validation scripts, in the same order as the process inputs.
+def validationDeps(List paths) {
+    paths.collect { Provenance.code(it) }.join(';')
+}
+
+workflow ALIGNMENT_VALIDATION {
+    take:
+    VALIDATION_TABLE
+    CLASSIFICATION_READS
+
+    main:
+    def groupsFile = params.validation_groups ? file(params.validation_groups, checkIfExists: true) : []
+    def taxdb = params.validation_ref ? [] :
+        file(params.validation_taxdb ?: "${params.kraken_db}/taxDB", checkIfExists: true)
+
+    if (params.validation_ref) {
+        def refDir = file(params.validation_ref, checkIfExists: true)
+        Channel.of(tuple('prebuilt',
+                file("${refDir}/validation_reference.mmi", checkIfExists: true),
+                file("${refDir}/contig_labels.tsv", checkIfExists: true),
+                file("${refDir}/validation_reference_manifest.tsv", checkIfExists: true),
+                file("${refDir}/missing_species.tsv", checkIfExists: true)))
+            .first().set { VALIDATION_REF }
+    } else {
+        validationSpeciesList(VALIDATION_TABLE, taxdb, validationDeps(["${params.scripts}/validation_species_list.py", "${params.scripts}/validation_common.py", "${params.scripts}/count_tables.py", "${params.scripts}/build_validation_ref.py"]))
+        buildValidationRef(validationSpeciesList.out.species)
+        buildValidationRef.out.ref.first().set { VALIDATION_REF }
+    }
+    // Batches are cut from the samples SORTED by ID, not in arrival order (confirmed twice
+    // on CRC50 2026-10-02/05): arrival order differs between runs, so the same samples formed different
+    // batches, every alignForValidation cache key changed and -resume re-aligned the whole cohort.
+    // Validation waits for the whole cohort anyway (its reference is built from the consensus table).
+    def validationBatchSize = params.validation_batch_size.toString().toInteger()
+    // Only samples that are columns of the species table are validated. Under
+    // --sample_failure_strategy ignore a sample whose Bracken task failed still has host-depleted
+    // reads; batched in, the scorer stopped on it ("not columns of ...", exit 1) and the strict
+    // cohort step ended the run after hours of validation. Such a sample is named in the log here
+    // and is failed_at_classification in the QC summary.
+    VALIDATION_TABLE.first()
+        .map { table -> table.withReader { it.readLine() }.tokenize('\t').drop(1).collect { it.trim() } as Set }
+        .set { VALIDATION_TABLE_SAMPLES }
+    CLASSIFICATION_READS
+        .combine(VALIDATION_TABLE_SAMPLES)
+        .branch { id, reads, columns ->
+            in_table: id.toString() in columns
+            absent: true
+        }
+        .set { VALIDATION_CANDIDATES }
+    VALIDATION_CANDIDATES.absent.subscribe { id, reads, columns ->
+        log.warn "Alignment validation: sample ${id} is not in the species table (its classification failed or was ignored); not validated"
+    }
+    VALIDATION_CANDIDATES.in_table
+        .map { id, reads, columns -> tuple(id, reads) }
+        .toSortedList { a, b -> a[0].toString() <=> b[0].toString() }
+        .flatMap { all -> all.collate(validationBatchSize) }
+        .map { batch -> tuple(batch.collect { it[0] }, batch.collect { it[1] }) }
+        .set { VALIDATION_BATCHES }
+    alignForValidation(VALIDATION_BATCHES, VALIDATION_REF,
+                       VALIDATION_TABLE.first(), groupsFile,
+                       validationDeps(["${params.scripts}/validation_score.py", "${params.scripts}/validation_common.py", "${params.scripts}/count_tables.py"]))
+    applyValidationMask(VALIDATION_TABLE, alignForValidation.out.stats.flatten().collect(), groupsFile,
+                        validationDeps(["${params.scripts}/apply_validation_mask.py", "${params.scripts}/validation_common.py", "${params.scripts}/count_tables.py"]))
+
+    emit:
+    species = applyValidationMask.out.species
+    genus = applyValidationMask.out.genus
+    report = applyValidationMask.out.report
+}
+
 process compareDecontamLevels {
     label 'process_low'
     conda "${params.validation_env}"

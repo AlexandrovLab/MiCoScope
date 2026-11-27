@@ -122,9 +122,10 @@ class DownstreamWiring(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.main = (REPO / "main.nf").read_text()
+        cls.validation = (REPO / "Modules" / "alignment_validation.nf").read_text()
 
     def test_validation_batches_only_samples_in_the_species_table(self):
-        validation = self.main.split("STEP 3b: ALIGNMENT VALIDATION", 1)[1].split("STEP 4", 1)[0]
+        validation = self.validation.split("workflow ALIGNMENT_VALIDATION {", 1)[1]
         self.assertIn("VALIDATION_TABLE_SAMPLES", validation)
         batches = validation.split("VALIDATION_BATCHES", 1)[0]
         self.assertIn("in_table", batches)
@@ -133,9 +134,9 @@ class DownstreamWiring(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("nextflow") and shutil.which("java"), "needs nextflow and java")
     def test_validation_batch_filter_executes(self):
-        """The exact channel code from main.nf, run on a toy table: B (not a column) is dropped and
+        """The exact validation channel code, run on a toy table: B (not a column) is dropped and
         logged, A and C are batched in sorted order."""
-        block = self.main.split("            VALIDATION_TABLE.first()", 1)[1]
+        block = self.validation.split("    VALIDATION_TABLE.first()", 1)[1]
         block = "VALIDATION_TABLE.first()" + block.split(".flatMap { all ->", 1)[0]
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "table.tsv").write_text("clade_name\tA\tC\nx\t1\t2\n")

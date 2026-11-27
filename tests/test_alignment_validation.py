@@ -433,7 +433,8 @@ class Wiring(unittest.TestCase):
         text = (ROOT / "main.nf").read_text()
         self.assertIn("params.run_alignment_validation = false", text)
         self.assertIn("params.validation_min_identity = 0.98", text)
-        self.assertIn("include { validationSpeciesList; buildValidationRef; alignForValidation;", text)
+        self.assertIn("include { ALIGNMENT_VALIDATION; compareDecontamLevels }", text)
+        self.assertIn("ALIGNMENT_VALIDATION(VALIDATION_TABLE, CLASSIFICATION_READS)", text)
         # Validation feeds the masked species table to species-first decontamination.
         self.assertIn("VALIDATED_SPECIES.set { PRIMARY_SPECIES }", text)
         # The sixth element names the table decontamination received (shown in the cohort report).
