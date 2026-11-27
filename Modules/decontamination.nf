@@ -49,6 +49,7 @@ process Decontamination {
           path("${prefix}.decontam_pkg_decontaminated.csv"),
           path("${prefix}.validated_metadata.tsv"), emit: for_batch_correction
     path("${prefix}.decontam_report"), emit: report_evidence
+    path("${prefix}.rare_taxa.tsv"), emit: rare_taxa
 
     script:
     def library_arg = library_sizes ? "--library_table \"${library_sizes}\"" : ""

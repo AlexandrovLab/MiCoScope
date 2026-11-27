@@ -33,7 +33,8 @@ def load(path):
     if len(m) != len(pairs) or m.get('report_schema') != '1' or m.get('status') != 'completed':
         raise ValueError('Invalid or incomplete decontamination evidence manifest')
     data = {}
-    for name in REQUIRED:
+    required = REQUIRED + (['rare_taxa.tsv'] if 'biological_prevalence_denominator' in m else [])
+    for name in required:
         f = path / name
         if hashlib.sha256(f.read_bytes()).hexdigest() != m.get('report_sha256.' + name):
             raise ValueError(f'Decontamination evidence hash mismatch: {name}')
@@ -60,6 +61,10 @@ def load(path):
     included = [r for r in sample if r['final_status'] == 'included']
     if len(included) != number(flow[2]['samples']) or len(included) != number(m['prevalence_denominator']):
         raise ValueError('Selected cohort denominator disagrees with sample ledger')
+    if 'biological_prevalence_denominator' in m and (
+        sum(r['role'] == 'positive' for r in included) != number(m['biological_prevalence_denominator'])
+    ):
+        raise ValueError('Biological prevalence denominator disagrees with selected positives')
     if sum(number(r['final_total_count']) for r in included) != number(flow[5]['count_sum']):
         raise ValueError('Sample totals disagree with final matrix')
     final = data['decontaminated.csv']
@@ -144,7 +149,7 @@ def render_bundle(path, qc_rows=None):
     final = d['contaminants_final.tsv']
     eligible = d['batch_eligibility.tsv']
     tests = d['contaminants_by_batch.tsv']
-    removed = sum(r['final_contaminant']=='TRUE' for r in final)
+    removed = sum(r['terminal_reason'].startswith('contaminant_in_at_least_') for r in ledger)
     callable_n = sum(r['callable']=='TRUE' for r in final)
     excluded_n = sum(r['final_status']=='excluded' and r['in_otu']=='TRUE' for r in d['sample_validation.tsv'])
     metadata_only_n = sum(r['reason']=='metadata_only' for r in d['sample_validation.tsv'])
@@ -161,17 +166,28 @@ def render_bundle(path, qc_rows=None):
         out += ['<p>The Consensus section above identifies whether MetaPhlAn consensus or Bracken pass-through actually ran.</p>']
     ranknote = ('Species-level decontamination. Any downstream genus table is summed from retained species; this panel is not a direct genus-level test.'
                 if m['taxonomic_rank']=='species' else 'Direct genus-level decontamination, not a sum of species-level decisions.')
+    prevalence = f'<b>{100*float(m["min_prevalence"]):g}%</b>'
+    test_denominator = esc(m['prevalence_denominator'])
+    if 'biological_prevalence_denominator' in m:
+        positives = esc(m['biological_prevalence_denominator'])
+        prevalence_rule = (f'Output eligibility requires prevalence ≥ {prevalence} among <b>{positives}</b> selected positives. '
+                           f'Contamination testing requires prevalence ≥ {prevalence} among all <b>{test_denominator}</b> selected samples '
+                           '(positives and controls). Both denominators include any retained zero-count samples of the applicable roles. ')
+        labels = LABELS[:4] + ['After biological prevalence filter', LABELS[5]]
+    else:
+        prevalence_rule = (f'Prevalence ≥ {prevalence} is required among <b>{test_denominator}</b> selected samples '
+                           '(positives and controls, including retained zero-count samples). ')
+        labels = LABELS
     out += ['<p>'+ranknote+'</p>', '<h3>Applied rules and controls</h3>',
-            f'<p>Counts &lt; <b>{esc(m["min_abundance"])}</b> become zero. Prevalence ≥ <b>{100*float(m["min_prevalence"]):g}%</b> '
-            f'is required among <b>{esc(m["prevalence_denominator"])}</b> selected samples (positives and controls, including retained zero-count samples). '
+            f'<p>Counts &lt; <b>{esc(m["min_abundance"])}</b> become zero. {prevalence_rule}'
             f'A taxon is removed when its decontam prevalence score is below <b>{esc(m["threshold"])}</b> in at least <b>{esc(m["min_batches"])}</b> eligible batches.</p>',
             f'<p><b>Declared control role:</b> {esc(m["control_role"])}. Positive labels: <b>{esc(m["positive_values"])}</b>; '
             f'control labels: <b>{esc(m["control_values"])}</b> (exact metadata labels). '
             'Biological surrogate controls are not experimental blanks; comparison with blood/normal tissue alone does not establish reagent contamination.</p>',
             '<p>Prevalence compares detection in controls versus positives. Requiring recurrence across batches limits single-batch calls but can miss contamination confined to one batch. '
             'These are configured rules, not thresholds calibrated for this run. Scores are not FDR-adjusted probabilities of contamination.</p>']
-    out += [chart('A. How much of the input count remains?', LABELS, [r['count_sum'] for r in flow]),
-            chart('B. How many taxa still have nonzero counts?', LABELS, [r['detected_taxa'] for r in flow]),
+    out += [chart('A. How much of the input count remains?', labels, [r['count_sum'] for r in flow]),
+            chart('B. How many taxa still have nonzero counts?', labels, [r['detected_taxa'] for r in flow]),
             '<p>Each bar shows the remaining total at that step. The selected-cohort step removes excluded samples; '
             'later losses use the same selected sample denominator. Taxa with zero counts are excluded from the detected-taxon bars, even if their rows remain in the table.</p>',
             details('Stage totals and losses',flow,[('stage','Stage'),('samples','Samples'),('taxon_rows','Table rows'),('detected_taxa','Nonzero taxa'),('count_sum','Count sum'),('lost_count','Loss from previous stage'),('lost_detected_taxa','Nonzero taxa lost')])]
@@ -201,7 +217,13 @@ def render_bundle(path, qc_rows=None):
             [('stage','Stage'),('batch','Batch'),('sample_type','Sample type'),('role','Role'),('eligible','Eligible'),('samples','Samples'),('count_sum','Count sum'),('detected_taxa','Nonzero taxa'),('cell_detection','Positive taxon/sample cells / possible cells'),('sample_detection','Samples with any count / samples')],
             'Selected cohort only. Cell detection uses the taxon rows retained at each stage; its denominator changes after prevalence/decontam. Compare count totals separately from detection frequency.'),
             details('Taxon × batch × sample type: evidence entering decontam',d['taxon_detection.tsv'],
-            [('taxon_id','Taxon'),('batch','Batch'),('sample_type','Sample type'),('role','Role'),('eligible','Eligible batch'),('detected_samples','Detected samples'),('samples','Sample denominator'),('count_sum','Count sum')], 'After abundance and prevalence filters; detection is count > 0. Ineligible batches are shown but are not tested.')]
+            [('taxon_id','Taxon'),('batch','Batch'),('sample_type','Sample type'),('role','Role'),('eligible','Eligible batch'),('detected_samples','Detected samples'),('samples','Sample denominator'),('count_sum','Count sum')], 'After abundance filtering and the pooled test threshold; detection is count > 0. Ineligible batches are shown but are not tested.')]
+    if 'rare_taxa.tsv' in d:
+        out += [details('Rare taxa in selected positives', d['rare_taxa.tsv'],
+                [('taxon_id','Taxon'),('biological_positive_detected','Positives with detection'),
+                 ('biological_prevalence_denominator','Selected positives'),('biological_prevalence','Prevalence (fraction)'),
+                 ('passes_prevalence','Passed pooled test threshold'),('final_action','Decision')],
+                'Taxa detected in at least one selected positive after abundance filtering and below the biological prevalence threshold.')]
     out += ['<h3>E. Blacklist overlap is a flag, not a removal rule</h3>',
             f'<p><b>Status:</b> {esc(m["blacklist_status"])}. File: {esc(m["blacklist_filename"])}; '
             f'{esc(m["blacklist_species"])} normalized species names. Content version (SHA-256): <code style="overflow-wrap:anywhere">{esc(m["blacklist_sha256"])}</code>.</p>',
@@ -210,17 +232,18 @@ def render_bundle(path, qc_rows=None):
         shares = []
         for i,r in enumerate(flow):
             denominator=number(r['count_sum']); numerator=number(r['known_count_sum'])
-            shares.append(dict(stage=LABELS[i], numerator=fmt(numerator),denominator=fmt(denominator),
+            shares.append(dict(stage=labels[i], numerator=fmt(numerator),denominator=fmt(denominator),
                 share=f'{100*numerator/denominator:.2f}%' if denominator else 'Not applicable (zero count sum)'))
         out += [grid(shares,[('stage','Computation stage'),('numerator','Listed-species count'),('denominator','All-taxon count'),('share','Pooled share')]),
                 '<p>Each share divides the listed-species count sum by the all-taxon count sum at that exact stage, not the average of sample percentages.</p>']
-        nonzero = [(LABELS[i], 100*number(r['known_count_sum'])/number(r['count_sum'])) for i,r in enumerate(flow) if number(r['count_sum'])]
+        nonzero = [(labels[i], 100*number(r['known_count_sum'])/number(r['count_sum'])) for i,r in enumerate(flow) if number(r['count_sum'])]
         out += [chart('Listed-species share of the count total', [r[0] for r in nonzero], [r[1] for r in nonzero], '%', maximum=100)]
     else:
         out += ['<p>Blacklist fractions are not computed here. Species lists cannot label an entire genus; a missing/empty list is not a zero-overlap result.</p>']
     out += [details('Complete taxon decisions and removal reasons',ledger,
             [('taxon_id','Taxon'),('input_all_samples','Input count: all samples'),('input_selected_samples','Input count: selected samples'),('after_abundance','After count filter'),('final_count','Final count'),('known_contaminant','Blacklist flag'),('final_action','Decision'),('terminal_reason','Reason'),('n_evaluable_batches','Evaluable batches'),('detected_batch_count','Batches called')],
-            'Declared removals are separate from decontam. retained_not_callable means insufficient evaluable batches; retained_noncontaminant means not called by this rule, not proven clean.'),
+            'retained_not_tested means the taxon passed the biological threshold and fell below the pooled test threshold. '
+            'retained_not_callable means insufficient evaluable batches; retained_noncontaminant means not called by this rule, not proven clean.'),
             details('Sample inclusion, exclusions and original blacklist shares',d['sample_validation.tsv'],
             [('sample_id','Sample'),('sample_type','Sample type'),('role','Role'),('final_status','Status'),('reason','Reason'),('final_total_count','Final count'),('result_status','Result'),('result_reason','Result reason'),('known_contaminant_reads','Listed count before abundance filter'),('pct_known_contaminant','Listed count %')],m['sample_blacklist_denominator']),
             details('Per-taxon decontam scores and batch decisions',tests,

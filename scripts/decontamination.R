@@ -425,6 +425,13 @@ filtered_taxon_presence <- rowSums(filtered_counts > 0)
 filtered_prevalence <- filtered_taxon_presence / ncol(filtered_counts)
 passes_prevalence <- filtered_taxon_sums > 0 & filtered_prevalence >= args$min_prevalence
 evaluated_taxa <- taxon_ids[passes_prevalence]
+# The test gate still uses both roles. Output eligibility depends only on selected
+# positives, including any zero-total positives retained by the library policy.
+positive_samples <- validated_roles == "positive"
+positive_presence <- rowSums(filtered_counts[, positive_samples, drop = FALSE] > 0)
+positive_prevalence <- positive_presence / sum(positive_samples)
+passes_positive_prevalence <- positive_presence > 0L & positive_prevalence >= args$min_prevalence
+biological_taxa <- taxon_ids[passes_positive_prevalence]
 if (length(evaluated_taxa) > 0L && length(eligible_batches) < args$min_batches) {
   write_tsv(batch_eligibility, sprintf("%s.batch_eligibility.tsv", args$prefix))
   details <- paste0(
@@ -443,18 +450,18 @@ if (length(evaluated_taxa) > 0L && length(eligible_batches) < args$min_batches) 
 # prevalence method that throws away real evidence: an all-zero control shows those taxa ABSENT.
 # With --zero_total_policy keep, a batch that contains an all-zero sample is therefore scored with
 # decontam's own per-taxon prevalence test, decontam:::isContaminantPrevalence(), the function
-# isContaminant() calls internally: same test, same p-values, zero samples retained. Other
-# batches use isContaminant() unchanged. The self-check below proves the two agree whenever no
-# sample is zero, and fails the run if a decontam release ever changes the internal function.
+# isContaminant() calls internally: same test, same p-values, zero samples retained.
+# The wrapper also drops the matrix dimension when only one taxon remains. Use
+# the per-taxon test for this case, preserving the declared zero-sample policy.
 prevalence_test <- get0("isContaminantPrevalence", envir = asNamespace("decontam"), inherits = FALSE)
 per_taxon_prevalence <- function(counts, is_neg) {
   p <- apply(counts, 1, function(x) prevalence_test(x, is_neg, method = "auto"))
   data.frame(p = p, p.prev = p, contaminant = !is.na(p) & p < args$threshold,
              row.names = rownames(counts), check.names = FALSE)
 }
-if (length(evaluated_taxa) > 0L && args$zero_total_policy == "keep") {
+if (length(evaluated_taxa) == 1L || (length(evaluated_taxa) > 0L && args$zero_total_policy == "keep")) {
   if (is.null(prevalence_test)) {
-    stopf("decontam %s has no internal isContaminantPrevalence(); --zero_total_policy keep cannot run. Use drop, or pin decontam 1.22.0",
+    stopf("decontam %s has no internal isContaminantPrevalence(); per-taxon prevalence scoring cannot run. Pin decontam 1.22.0",
           as.character(packageVersion("decontam")))
   }
   check_counts <- rbind(t1 = c(10, 20, 0, 30, 4, 0, 7, 0), t2 = c(0, 5, 8, 0, 9, 6, 0, 3),
@@ -488,20 +495,18 @@ contaminants_by_batch <- if (length(evaluated_taxa) == 0L) {
   # (CRC50 Test 3, 2026-10-05). Results are mapped back to the labels by position below.
   internal_ids <- sprintf("taxon_%06d", seq_along(evaluated_taxa))
   rownames(batch_counts) <- internal_ids
-  otu <- phyloseq::otu_table(batch_counts, taxa_are_rows = TRUE)
-  sample_frame <- data.frame(
-    is.neg = batch_roles == "control",
-    row.names = batch_samples,
-    check.names = FALSE
-  )
-  physeq <- phyloseq::phyloseq(otu, phyloseq::sample_data(sample_frame))
-  batch_has_zero_sample <- any(colSums(batch_counts) == 0)
+  nonzero <- colSums(batch_counts) > 0
+  is_neg <- batch_roles == "control"
   result <- tryCatch(
-    if (args$zero_total_policy == "keep" && batch_has_zero_sample) {
-      cat(sprintf("INFO: batch '%s' has %d all-zero sample(s); scored with decontam's per-taxon prevalence test so they count as absent\n",
-                  batch_id, sum(colSums(batch_counts) == 0)))
-      per_taxon_prevalence(batch_counts, batch_roles == "control")
+    if (nrow(batch_counts) == 1L || (args$zero_total_policy == "keep" && any(!nonzero))) {
+      use <- if (args$zero_total_policy == "drop") nonzero else rep(TRUE, length(nonzero))
+      cat(sprintf("INFO: batch '%s': per-taxon prevalence test (%d taxa, %d all-zero samples, policy=%s)\n",
+                  batch_id, nrow(batch_counts), sum(!nonzero), args$zero_total_policy))
+      per_taxon_prevalence(batch_counts[, use, drop = FALSE], is_neg[use])
     } else {
+      otu <- phyloseq::otu_table(batch_counts, taxa_are_rows = TRUE)
+      sample_frame <- data.frame(is.neg = is_neg, row.names = batch_samples)
+      physeq <- phyloseq::phyloseq(otu, phyloseq::sample_data(sample_frame))
       decontam::isContaminant(
         physeq,
         method = "prevalence",
@@ -596,7 +601,7 @@ contaminants_final <- data.frame(
   stringsAsFactors = FALSE
 )
 
-final_taxa <- evaluated_taxa[!final_contaminant_flag]
+final_taxa <- biological_taxa[!(biological_taxa %in% final_contaminants)]
 final_counts <- filtered_counts[final_taxa, , drop = FALSE]
 post_removal_zero_taxa <- rownames(final_counts)[rowSums(final_counts) == 0]
 if (length(post_removal_zero_taxa) > 0L) {
@@ -628,6 +633,11 @@ filter_report <- data.frame(
   after_abundance_presence = filtered_taxon_presence,
   after_abundance_prevalence = filtered_prevalence,
   passes_prevalence = passes_prevalence,
+  test_prevalence_denominator = rep(ncol(filtered_counts), length(taxon_ids)),
+  biological_positive_detected = positive_presence,
+  biological_prevalence_denominator = rep(sum(positive_samples), length(taxon_ids)),
+  biological_prevalence = positive_prevalence,
+  passes_biological_prevalence = passes_positive_prevalence,
   detected_batch_count = rep(0L, length(taxon_ids)),
   detected_batches = rep("", length(taxon_ids)),
   final_action = rep("remove", length(taxon_ids)),
@@ -641,7 +651,7 @@ for (i in seq_len(nrow(filter_report))) {
   taxon_id <- filter_report$taxon_id[i]
   if (initial_taxon_sums[i] == 0) {
     filter_report$terminal_reason[i] <- "all_zero_input"
-  } else if (!passes_prevalence[i]) {
+  } else if (!passes_positive_prevalence[i]) {
     filter_report$terminal_reason[i] <- "below_min_prevalence_after_abundance_filter"
   } else if (taxon_id %in% final_contaminants) {
     filter_report$terminal_reason[i] <- sprintf("contaminant_in_at_least_%d_batches", args$min_batches)
@@ -649,7 +659,9 @@ for (i in seq_len(nrow(filter_report))) {
     filter_report$terminal_reason[i] <- "all_zero_after_declared_filters"
   } else {
     filter_report$final_action[i] <- "retain"
-    if (!contaminants_final$callable[match(taxon_id, contaminants_final$taxon_id)]) {
+    if (!passes_prevalence[i]) {
+      filter_report$terminal_reason[i] <- "retained_not_tested"
+    } else if (!contaminants_final$callable[match(taxon_id, contaminants_final$taxon_id)]) {
       filter_report$terminal_reason[i] <- "retained_not_callable"
     } else if (filter_report$detected_batch_count[i] > 0L) {
       filter_report$terminal_reason[i] <- sprintf(
@@ -662,8 +674,8 @@ for (i in seq_len(nrow(filter_report))) {
 }
 
 result_status <- if (nrow(final_counts) == 0L) "valid_empty" else "nonempty"
-result_reason <- if (length(evaluated_taxa) == 0L) "no_taxa_after_filters" else if (
-  nrow(final_counts) == 0L) "no_taxa_after_decontamination" else "retained_taxa"
+result_reason <- if (nrow(final_counts) > 0L) "retained_taxa" else if (
+  length(biological_taxa) == 0L) "no_taxa_after_filters" else "no_taxa_after_decontamination"
 
 all_validation_ids <- c(sample_columns, metadata_ids[!(metadata_ids %in% sample_columns)])
 sample_validation <- data.frame(
@@ -732,6 +744,7 @@ output_files <- c(
   contaminants_by_batch = sprintf("%s.contaminants_by_batch.tsv", args$prefix),
   contaminants_final = sprintf("%s.contaminants_final.tsv", args$prefix),
   filter_report = sprintf("%s.filter_report.tsv", args$prefix),
+  rare_taxa = sprintf("%s.rare_taxa.tsv", args$prefix),
   run_manifest = sprintf("%s.run_manifest.tsv", args$prefix),
   summary = sprintf("%s.decontamination_summary.txt", args$prefix)
 )
@@ -755,6 +768,8 @@ write_tsv(batch_eligibility, output_files[["batch_eligibility"]])
 write_tsv(contaminants_by_batch, output_files[["contaminants_by_batch"]])
 write_tsv(contaminants_final, output_files[["contaminants_final"]])
 write_tsv(filter_report, output_files[["filter_report"]])
+write_tsv(filter_report[positive_presence > 0L & !passes_positive_prevalence, , drop = FALSE],
+          output_files[["rare_taxa"]])
 
 dir.create(plot_directory, recursive = FALSE)
 grDevices::pdf(plot_file, width = 8, height = 6, onefile = TRUE)
@@ -805,7 +820,10 @@ summary_lines <- c(
   sprintf("Selected positives: %d", sum(validated_roles == "positive")),
   sprintf("Selected controls: %d", sum(validated_roles == "control")),
   sprintf("Eligible batches: %d", length(eligible_batches)),
-  sprintf("Taxa after abundance/prevalence filters: %d", length(evaluated_taxa)),
+  sprintf("Taxa eligible for contamination testing: %d (denominator: %d selected samples)",
+          length(evaluated_taxa), length(selected_samples)),
+  sprintf("Taxa passing biological prevalence: %d (denominator: %d selected positives)",
+          length(biological_taxa), sum(positive_samples)),
   sprintf("Analysis status: %s", analysis_status),
   sprintf("Result status: %s (%s)", result_status, result_reason),
   sprintf("Callable taxa: %d / %d", sum(contaminants_final$callable), nrow(contaminants_final)),

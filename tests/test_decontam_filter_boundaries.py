@@ -19,7 +19,7 @@ class FilterBoundaries(unittest.TestCase):
    write('otu.tsv',[['clade_name']+samples]+[[f'g__G|s__{k}']+v for k,v in taxa.items()])
    write('meta.tsv',[['sampleid','sample_type','shipment_batch']]+[[s,'Other' if i==40 else 'Tumor' if i%20<10 else 'Blood',f'B{1+i//20}'] for i,s in enumerate(samples)])
    write('lib.tsv',[['sample','bracken_genus_total','bracken_species_total']]+[[s,5000,5000] for s in samples])
-   for threshold,expected in [('.05',{'Always','Count5','At','Above'}),('.0500001',{'Always','Count5','Above'})]:
+   for threshold,expected in [('.05',{'Always','Count5','Below','At','Above'}),('.0500001',{'Always','Count5','At','Above'})]:
     prefix='edge'+threshold.replace('.','_')
     case=d/prefix; case.mkdir()
     for name in ['otu.tsv','meta.tsv','lib.tsv']: shutil.copy2(d/name,case/name)
@@ -43,5 +43,14 @@ class FilterBoundaries(unittest.TestCase):
     with (case/f'{prefix}.filter_report.tsv').open() as f:ledger={r['taxon_id'].split('s__')[-1]:r for r in csv.DictReader(f,delimiter='\t')}
     self.assertEqual(float(ledger['Count4']['after_abundance_sum']),0)
     self.assertEqual(float(ledger['At']['after_abundance_prevalence']),.05)
-    self.assertEqual(ledger['Below']['terminal_reason'],'below_min_prevalence_after_abundance_filter')
+    self.assertEqual(int(ledger['Below']['test_prevalence_denominator']),40)
+    self.assertEqual(int(ledger['Below']['biological_prevalence_denominator']),20)
+    self.assertEqual(float(ledger['Below']['biological_prevalence']),.05)
+    self.assertEqual(float(ledger['At']['biological_prevalence']),.10)
+    self.assertEqual(ledger['Below']['passes_prevalence'],'FALSE')
+    self.assertEqual(ledger['Below']['terminal_reason'],'retained_not_tested'
+                     if threshold == '.05' else 'below_min_prevalence_after_abundance_filter')
+    with (case/f'{prefix}.rare_taxa.tsv').open() as f:
+     self.assertEqual({r['taxon_id'].split('s__')[-1] for r in csv.DictReader(f,delimiter='\t')},
+                      set() if threshold == '.05' else {'Below'})
 if __name__=='__main__':unittest.main()

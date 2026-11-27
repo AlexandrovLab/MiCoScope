@@ -29,7 +29,7 @@ Paths and values are validated before the first task runs. The run-mode guides i
 | Parameter | Default | Description |
 |---|---|---|
 | `--decontam_threshold` | `0.1` | decontam's prevalence-test threshold |
-| `--decontam_min_prevalence` | `0.05` | after that filter, a taxon must be present in at least 5% of samples to be tested |
+| `--decontam_min_prevalence` | `0.05` | after the count filter, output eligibility requires detection in at least 5% of selected positives. Contamination-test eligibility requires detection in at least 5% of all selected positives and controls combined |
 | `--decontam_min_abundance` | `5` | a taxon's reads in a sample below this count as absent |
 | `--decontam_min_batches` | `2` | a taxon flagged in at least this many batches is a contaminant |
 | `--decontam_zero_total_policy` | `keep` | `keep`: an all-zero sample stays in the prevalence test, as long as its library was not empty. `drop`: every all-zero sample is excluded (the older behaviour, which could remove a batch's controls) |

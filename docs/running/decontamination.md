@@ -96,7 +96,7 @@ decontam's prevalence method, then called across batches:
 | Parameter | Default | Meaning |
 |---|---|---|
 | `--decontam_min_abundance` | `5` | a taxon's count in a sample below this is set to zero; count 5 is retained |
-| `--decontam_min_prevalence` | `0.05` | after the count filter, a taxon must be present in at least 5% of selected samples; taxa below the threshold are excluded from both testing and the final table |
+| `--decontam_min_prevalence` | `0.05` | after the count filter, requires detection in at least 5% of selected positives for output eligibility and in at least 5% of all selected samples for testing |
 | `--decontam_threshold` | `0.1` | decontam's prevalence-test threshold |
 | `--decontam_min_batches` | `2` | a taxon flagged in at least this many batches is a contaminant |
 | `--min_total_per_batch`, `--min_positive_per_batch`, `--min_control_per_batch` | `5`, `1`, `1` | a batch with fewer samples, positives or controls than this is not tested |
@@ -105,11 +105,12 @@ decontam's prevalence method, then called across batches:
 samples" for CRC). It was 0.02 until 2026-09-22; results produced before then are not
 comparable.
 
-The prevalence denominator is the samples retained after role selection and library/zero-total
-checks, including retained zero-count samples. At 40 retained samples, presence in 1 sample
-is 2.5% (excluded), 2 is exactly 5% (eligible), and 3 is 7.5% (eligible). Passing this filter
-does not guarantee that a taxon is testable in each batch or that it will be retained after
-decontamination. See `filter_report.tsv` and `contaminants_final.tsv` for these separate decisions.
+Output eligibility uses only selected positives retained after role selection and library checks.
+Detection in 40 of 100 positives gives 40% even if the number of controls changes. The test gate
+uses all selected positives and controls. Both denominators include zero-total samples retained
+by the library policy for those roles. A taxon can be `retained_not_tested` or tested and missing
+from the output. The batch recurrence rule still applies to eligible taxa. See
+`filter_report.tsv` and `contaminants_final.tsv` for these separate decisions.
 Count units come from the supplied table; Bracken estimates are not unique observed read counts.
 
 Contaminants are removed **globally**, not zeroed per batch.
@@ -187,6 +188,7 @@ in `n_evaluable_batches` and `callable`; read "not a contaminant" as "could not 
 **Outputs**, under `04_DECONTAMINATION/<run>/`, all prefixed with the run name:
 `decontam_pkg_decontaminated.csv` (the cleaned table), `contaminants_by_batch.tsv`,
 `contaminants_final.tsv`, a per-taxon `filter_report.tsv` carrying a `terminal_reason`,
+`rare_taxa.tsv` (detected in positives after count filtering and below the biological threshold),
 `sample_validation.tsv` (every sample's role and whether it was used or excluded, and why),
 `validated_metadata.tsv`, `batch_eligibility.tsv`, `run_manifest.tsv` (every setting and input
 checksum), `decontamination_summary.txt` and `decontamination_plots/`.
