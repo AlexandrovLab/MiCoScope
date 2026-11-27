@@ -240,8 +240,25 @@ def render_bundle(path, qc_rows=None):
         out += [chart('Listed-species share of the count total', [r[0] for r in nonzero], [r[1] for r in nonzero], '%', maximum=100)]
     else:
         out += ['<p>Blacklist fractions are not computed here. Species lists cannot label an entire genus; a missing/empty list is not a zero-overlap result.</p>']
-    out += [details('Complete taxon decisions and removal reasons',ledger,
-            [('taxon_id','Taxon'),('input_all_samples','Input count: all samples'),('input_selected_samples','Input count: selected samples'),('after_abundance','After count filter'),('final_count','Final count'),('known_contaminant','Blacklist flag'),('final_action','Decision'),('terminal_reason','Reason'),('n_evaluable_batches','Evaluable batches'),('detected_batch_count','Batches called')],
+    decision_columns = [('taxon_id','Taxon'),('input_all_samples','Input count: all samples'),
+                        ('input_selected_samples','Input count: selected samples'),('after_abundance','After count filter')]
+    if 'biological_prevalence_denominator' in m:
+        filters = {r['taxon_id']: r for r in d['filter_report.tsv']}
+        for row in ledger:
+            r = filters.get(row['taxon_id'])
+            if r is not None:
+                row['positive_detection'] = (
+                    f"{r['biological_positive_detected']} / {r['biological_prevalence_denominator']} "
+                    f"({100 * float(r['biological_prevalence']):.6g}%)")
+                row['pooled_detection'] = (
+                    f"{r['after_abundance_presence']} / {r['test_prevalence_denominator']} "
+                    f"({100 * float(r['after_abundance_prevalence']):.6g}%)")
+        decision_columns += [('positive_detection','Biological prevalence (positives)'),
+                             ('pooled_detection','Test prevalence (positives and controls)')]
+    decision_columns += [('final_count','Final count'),('known_contaminant','Blacklist flag'),('final_action','Decision'),
+                         ('terminal_reason','Reason'),('n_evaluable_batches','Evaluable batches'),
+                         ('detected_batch_count','Batches called')]
+    out += [details('Complete taxon decisions and removal reasons',ledger,decision_columns,
             'retained_not_tested means the taxon passed the biological threshold and fell below the pooled test threshold. '
             'retained_not_callable means insufficient evaluable batches; retained_noncontaminant means not called by this rule, not proven clean.'),
             details('Sample inclusion, exclusions and original blacklist shares',d['sample_validation.tsv'],
