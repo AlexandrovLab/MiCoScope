@@ -110,6 +110,16 @@ class BatchPanel(unittest.TestCase):
         self.assertTrue(flags["age"])            # 5% fall, but p 0.04 -> 0.06
         self.assertFalse(flags["sex"])
 
+    def test_sample_type_protection_unavailable(self):
+        reason = "sample type could not be protected (single-type batches: A); batch correction skipped"
+        d = bundle(self.tmp, state="uncorrected_sample_type_confounded", after="UNCORRECTED_by_decision",
+                   batch=(0.0, 0.0), reason=reason, note=reason)
+        html = BR.render([d])
+        self.assertIn("Correction not applied (uncorrected_sample_type_confounded)", html)
+        self.assertIn(reason, html)
+        self.assertIn("The input table is used downstream", html)
+        self.assertNotIn("the run continued as configured", html)
+
     def test_uncorrected_by_decision(self):
         d = bundle(self.tmp, state="uncorrected_no_batch_effect", after="UNCORRECTED_by_decision", batch=(0.0, 0.0),
                    age=(0.10, 0.10, 0.01, 0.01), sex=(0.05, 0.05, 0.04, 0.04), reason="no measurable batch effect before correction")
