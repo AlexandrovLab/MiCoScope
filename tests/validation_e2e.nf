@@ -33,7 +33,7 @@ params.validation_export_reads = true
 // Same dependency digests main.nf passes (audit C03), so this harness also tests -resume behaviour.
 def dig(List names) { names.collect { file("${params.scripts}/${it}").text.md5() }.join(";") }
 
-include { validationSpeciesList; buildValidationRef; alignForValidation; applyValidationMask; compareDecontamLevels } from '../Modules/alignment_validation.nf'
+include { validationSpeciesList; VALIDATION_REFERENCE; alignForValidation; applyValidationMask; compareDecontamLevels } from '../Modules/alignment_validation.nf'
 
 workflow {
     def table = file("${params.e2e_dir}/species_table.tsv", checkIfExists: true)
@@ -43,9 +43,9 @@ workflow {
         .collate(params.validation_batch_size)
         .map { batch -> tuple(batch.collect { it[0] }, batch.collect { it[1] }) }
         .set { BATCHES }
-    validationSpeciesList(table, file(params.validation_taxdb, checkIfExists: true), dig(["validation_species_list.py", "validation_common.py", "build_validation_ref.py"]))
-    buildValidationRef(validationSpeciesList.out.species)
-    alignForValidation(BATCHES, buildValidationRef.out.ref.first(), table, groups, dig(["validation_score.py", "validation_common.py"]))
+    validationSpeciesList(table, file(params.validation_taxdb, checkIfExists: true), dig(["validation_species_list.py", "validation_common.py", "count_tables.py", "build_validation_ref.py", "validation_ani.py", "validate_reference_bundle.py", "database_versions.py"]))
+    VALIDATION_REFERENCE(validationSpeciesList.out.species)
+    alignForValidation(BATCHES, VALIDATION_REFERENCE.out.ref, table, groups, dig(["validation_score.py", "validation_common.py"]))
     applyValidationMask(table, alignForValidation.out.stats.flatten().collect(), groups, false, dig(["apply_validation_mask.py", "validation_common.py"]))
     compareDecontamLevels(file("${params.e2e_dir}/species.contaminants_final.tsv"),
                           file("${params.e2e_dir}/genus.contaminants_final.tsv"), dig(["compare_decontam_levels.py", "validation_common.py"]))

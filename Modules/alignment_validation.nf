@@ -8,7 +8,7 @@
 // only share reads with a real one. Design and thresholds
 // (from a simulation benchmark on public genomes): docs/running/alignment_validation.md.
 //
-//   validationSpeciesList -> buildValidationRef (cached per species list)
+//   validationSpeciesList -> buildValidationRef (cached per species list) -> verifyValidationReference
 //     -> alignForValidation (batches of samples, one minimap2 run each) -> applyValidationMask
 //
 // Bracken counts stay the quantity downstream; validation only zeroes (sample, species) cells
@@ -64,7 +64,7 @@ process validationSpeciesList {
                    "anchor=${params.validation_anchor_ani};margin=${params.validation_relabel_margin};" +
                    "group=${params.validation_group_ani};" +
                    "max_missing=${params.validation_max_missing_frac};t2t=GCF_009914755.1;" +
-                   "refseq=${validationSnapshot()};deps=${deps};v6;" +
+                   "refseq=${validationSnapshot()};deps=${deps};v7;" +
                    "env=${validationEnvironmentFingerprint(params.validation_env)};max_ref_gb=${params.validation_max_ref_gb};" +
                    "index=${index.preset};index_size=fasta_bytes/${index.divisor}+${index.margin}"
     def taxdb_arg = taxdb ? "--taxdb \"${taxdb}\"" : ""
@@ -98,7 +98,8 @@ process buildValidationRef {
           path("validation_reference.mmi"),
           path("contig_labels.tsv"),
           path("validation_reference_manifest.tsv"),
-          path("missing_species.tsv"), emit: ref
+          path("missing_species.tsv"),
+          path("validation_reference_receipt.json"), emit: ref
 
     script:
     def index = validationIndexSettings()
@@ -128,8 +129,73 @@ process buildValidationRef {
         echo "ERROR: validation index has \$PARTS parts (expected 1); competition would be broken" >&2
         exit 1
     fi
+    python "${params.scripts}/validate_reference_bundle.py" --key "${ref_key}" --create
     rm -f validation_reference.fna
     """
+}
+
+process verifyValidationReference {
+    tag "${ref_key}"
+    label 'process_low'
+    conda "${params.validation_env}"
+    cache false
+
+    input:
+    tuple val(ref_key), path(index), path(contig_labels), path(manifest), path(missing), path(receipt)
+
+    output:
+    env('REF_FINGERPRINT'), emit: fingerprint
+
+    script:
+    def explicit = params.validation_ref ? file(params.validation_ref).name : ''
+    def key = receipt && (explicit ==~ /ref-[0-9a-f]{16}/) ? explicit.substring(4) : ref_key
+    """
+    set -euo pipefail
+    ${ToolVersions.record(task, params, 'python')}
+    REF_FINGERPRINT=\$(python "${params.scripts}/validate_reference_bundle.py" --key "${key}")
+    """
+}
+
+// Open an existing reference without writing anything into its directory. Legacy references
+// without a build receipt can be opened explicitly, but never as a matching automatic cache hit.
+def validationRefFiles(directory, key) {
+    def receipt = file("${directory}/validation_reference_receipt.json")
+    tuple(key,
+          file("${directory}/validation_reference.mmi", checkIfExists: true),
+          file("${directory}/contig_labels.tsv", checkIfExists: true),
+          file("${directory}/validation_reference_manifest.tsv", checkIfExists: true),
+          file("${directory}/missing_species.tsv", checkIfExists: true),
+          (receipt.exists() || java.nio.file.Files.isSymbolicLink(receipt)) ? receipt : [])
+}
+
+workflow VALIDATION_REFERENCE {
+    take:
+    CANDIDATES
+
+    main:
+    if (params.validation_ref) {
+        def refDir = file(params.validation_ref, checkIfExists: true)
+        CANDIDATES.map { key, table -> validationRefFiles(refDir, 'prebuilt') }
+            .set { REFERENCE }
+    } else {
+        // A corrupt or partial cache is diagnosed, never overwritten by an implicit rebuild.
+        def existing = CANDIDATES.branch { key, table ->
+            hit: file("${params.validation_cache_dir}/ref-${key}").exists()
+            miss: true
+        }
+        buildValidationRef(existing.miss)
+        existing.hit.map { key, table ->
+            validationRefFiles(file("${params.validation_cache_dir}/ref-${key}"), key)
+        }.mix(buildValidationRef.out.ref).set { REFERENCE }
+    }
+    verifyValidationReference(REFERENCE)
+    REFERENCE.map { key, index, labels, manifest, missing, receipt ->
+        tuple(key, index, labels, manifest, missing)
+    }.combine(verifyValidationReference.out.fingerprint)
+        .first().set { CHECKED_REFERENCE }
+
+    emit:
+    ref = CHECKED_REFERENCE
 }
 
 process alignForValidation {
@@ -146,7 +212,7 @@ process alignForValidation {
 
     input:
     tuple val(sample_ids), path(reads)
-    tuple val(ref_key), path(index), path(contig_labels), path(manifest), path(missing)
+    tuple val(ref_key), path(index), path(contig_labels), path(manifest), path(missing), val(ref_fingerprint)
     path species_table
     path groups
 
@@ -242,22 +308,11 @@ workflow ALIGNMENT_VALIDATION {
     def groupsFile = params.validation_groups ? file(params.validation_groups, checkIfExists: true) : []
     def taxdb = params.validation_ref ? [] :
         file(params.validation_taxdb ?: "${params.kraken_db}/taxDB", checkIfExists: true)
-    validationSpeciesList(VALIDATION_TABLE, taxdb, validationDeps(["${params.scripts}/validation_species_list.py", "${params.scripts}/validation_common.py", "${params.scripts}/count_tables.py", "${params.scripts}/build_validation_ref.py", "${params.scripts}/validation_ani.py"]))
+    validationSpeciesList(VALIDATION_TABLE, taxdb, validationDeps(["${params.scripts}/validation_species_list.py", "${params.scripts}/validation_common.py", "${params.scripts}/count_tables.py", "${params.scripts}/build_validation_ref.py", "${params.scripts}/validation_ani.py", "${params.scripts}/validate_reference_bundle.py", "${params.scripts}/database_versions.py"]))
     def candidates = validationSpeciesList.out.species.filter { key, table -> key != 'no_candidates' }
     def noCandidates = validationSpeciesList.out.species.first().map { key, table -> key == 'no_candidates' }
 
-    if (params.validation_ref) {
-        def refDir = file(params.validation_ref, checkIfExists: true)
-        candidates.map { key, table -> tuple('prebuilt',
-                file("${refDir}/validation_reference.mmi", checkIfExists: true),
-                file("${refDir}/contig_labels.tsv", checkIfExists: true),
-                file("${refDir}/validation_reference_manifest.tsv", checkIfExists: true),
-                file("${refDir}/missing_species.tsv", checkIfExists: true)) }
-            .first().set { VALIDATION_REF }
-    } else {
-        buildValidationRef(candidates)
-        buildValidationRef.out.ref.first().set { VALIDATION_REF }
-    }
+    VALIDATION_REFERENCE(candidates)
     // Batches are cut from the samples SORTED by ID, not in arrival order (confirmed twice
     // on CRC50 2026-10-02/05): arrival order differs between runs, so the same samples formed different
     // batches, every alignForValidation cache key changed and -resume re-aligned the whole cohort.
@@ -287,7 +342,7 @@ workflow ALIGNMENT_VALIDATION {
         .flatMap { all -> all.collate(validationBatchSize) }
         .map { batch -> tuple(batch.collect { it[0] }, batch.collect { it[1] }) }
         .set { VALIDATION_BATCHES }
-    alignForValidation(VALIDATION_BATCHES, VALIDATION_REF,
+    alignForValidation(VALIDATION_BATCHES, VALIDATION_REFERENCE.out.ref,
                        VALIDATION_TABLE.first(), groupsFile,
                        validationDeps(["${params.scripts}/validation_score.py", "${params.scripts}/validation_common.py", "${params.scripts}/count_tables.py"]))
     applyValidationMask(VALIDATION_TABLE, alignForValidation.out.stats.flatten().collect().ifEmpty([]), groupsFile, noCandidates,
