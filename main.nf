@@ -775,6 +775,7 @@ workflow {
     // run. Scripts are fingerprinted by content (Provenance.code), because that is the
     // claim the record is actually making. The sample sheet and metadata are small and
     // are content-hashed (Provenance.content); only the SHA-256 enters the record.
+    def publication = workflow.preview ? null : RunPublication.open(params, workflow.sessionId, workflow.runName)
     def runFlags = [
         skip_host_depletion : skipHostDepletion,
         skip_classification : skipClassification,
@@ -1419,6 +1420,11 @@ workflow {
     def projectRoot = workflow.projectDir.toString()
 
     workflow.onComplete {
+        try {
+            publication?.finish(wfMeta.success as boolean)
+        } catch (Exception problem) {
+            System.err.println("ERROR: output publication manifest could not be finalised: ${problem.message}")
+        }
         log.info """
         ================================================================================
         Pipeline execution summary
@@ -1473,6 +1479,7 @@ workflow {
         catch (Exception problem) {
             System.err.println("WARN: could not finalise the provenance record: ${problem.message}")
         }
+        publication?.close()
     }
     workflow.onError {
         log.info """
