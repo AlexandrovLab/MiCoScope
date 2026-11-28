@@ -23,6 +23,19 @@ def validationSnapshot() {
     params.validation_refseq_snapshot ?: workflow.start.toString().substring(0, 7)
 }
 
+def validationIndexSettings() {
+    [preset: '-x sr', divisor: 1000000000, margin: 2]
+}
+
+def validationEnvironmentFingerprint(location) {
+    def spec = new File(location.toString())
+    if (spec.isFile()) return Provenance.content(spec)
+    def records = new File(spec, 'conda-meta').listFiles()?.findAll { it.isFile() && it.name.endsWith('.json') }
+    if (!records) throw new IllegalArgumentException("Validation environment has no lockfile or conda package records: ${location}")
+    def manifest = records.sort { it.name }.collect { "${it.name}=${Provenance.content(it)}" }.join('\n')
+    return java.security.MessageDigest.getInstance('SHA-256').digest(manifest.getBytes('UTF-8')).encodeHex().toString()
+}
+
 process validationSpeciesList {
     label 'process_low'
     conda "${params.validation_env}"
@@ -46,11 +59,14 @@ process validationSpeciesList {
     // The RefSeq snapshot MONTH is in the key too: within a month the cache is
     // reused; a new month gets a new key and a fresh panel instead of silently replacing the old
     // one. Per-genome summary dates are in validation_reference_manifest.tsv.
+    def index = validationIndexSettings()
     def settings = "max_genomes=${params.validation_max_genomes};ani=${params.validation_dedup_ani};" +
                    "anchor=${params.validation_anchor_ani};margin=${params.validation_relabel_margin};" +
                    "group=${params.validation_group_ani};" +
                    "max_missing=${params.validation_max_missing_frac};t2t=GCF_009914755.1;" +
-                   "refseq=${validationSnapshot()};deps=${deps};v5"
+                   "refseq=${validationSnapshot()};deps=${deps};v6;" +
+                   "env=${validationEnvironmentFingerprint(params.validation_env)};max_ref_gb=${params.validation_max_ref_gb};" +
+                   "index=${index.preset};index_size=fasta_bytes/${index.divisor}+${index.margin}"
     def taxdb_arg = taxdb ? "--taxdb \"${taxdb}\"" : ""
     """
     set -euo pipefail
@@ -85,6 +101,7 @@ process buildValidationRef {
           path("missing_species.tsv"), emit: ref
 
     script:
+    def index = validationIndexSettings()
     """
     set -euo pipefail
     ${ToolVersions.record(task, params, 'python minimap2 skani')}
@@ -104,8 +121,8 @@ process buildValidationRef {
     # ONE-PART index. minimap2's default batch (-I 8G) split the benchmark reference in two,
     # mapped every read against each part separately and reported it twice: microbes and human
     # never competed. -I is set above the reference size, and a split is refused.
-    GB=\$(( \$(stat -c %s validation_reference.fna) / 1000000000 + 2 ))
-    minimap2 -x sr -I \${GB}G -t ${task.cpus} -d validation_reference.mmi validation_reference.fna 2> index.log
+    GB=\$(( \$(stat -c %s validation_reference.fna) / ${index.divisor} + ${index.margin} ))
+    minimap2 ${index.preset} -I \${GB}G -t ${task.cpus} -d validation_reference.mmi validation_reference.fna 2> index.log
     PARTS=\$(grep -c "loaded/built the index" index.log || true)
     if [ "\$PARTS" -ne 1 ]; then
         echo "ERROR: validation index has \$PARTS parts (expected 1); competition would be broken" >&2
@@ -225,7 +242,7 @@ workflow ALIGNMENT_VALIDATION {
     def groupsFile = params.validation_groups ? file(params.validation_groups, checkIfExists: true) : []
     def taxdb = params.validation_ref ? [] :
         file(params.validation_taxdb ?: "${params.kraken_db}/taxDB", checkIfExists: true)
-    validationSpeciesList(VALIDATION_TABLE, taxdb, validationDeps(["${params.scripts}/validation_species_list.py", "${params.scripts}/validation_common.py", "${params.scripts}/count_tables.py", "${params.scripts}/build_validation_ref.py"]))
+    validationSpeciesList(VALIDATION_TABLE, taxdb, validationDeps(["${params.scripts}/validation_species_list.py", "${params.scripts}/validation_common.py", "${params.scripts}/count_tables.py", "${params.scripts}/build_validation_ref.py", "${params.scripts}/validation_ani.py"]))
     def candidates = validationSpeciesList.out.species.filter { key, table -> key != 'no_candidates' }
     def noCandidates = validationSpeciesList.out.species.first().map { key, table -> key == 'no_candidates' }
 

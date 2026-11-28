@@ -68,7 +68,7 @@ class Labels(unittest.TestCase):
         self.assertRegex(code, r"\[ -s ref/NC_001422\.fna \] \|\| \{[^}]*exit 1")
         self.assertIn("ref/NC_001422.fna > ref/human-T2T-phiX.fna", code)
         index = (ROOT / "scripts" / "create_minimap2_indexes.sh").read_text()
-        self.assertIn("-d ref/human-T2T-phiX-db.mmi ref/human-T2T-phiX.fna", index)
+        self.assertIn('build_index ref/human-T2T-phiX.fna "$stage/human-T2T-phiX-db.mmi"', index)
 
 
 if __name__ == "__main__":
