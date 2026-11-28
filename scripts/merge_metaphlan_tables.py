@@ -24,14 +24,20 @@ def merge(aaastrIn, ostm, gtdb):
     merged_tables = None
 
     for f in aaastrIn:
-        headers = [x.strip() for x in takewhile(lambda x: x.startswith('#'), open(f))]
+        with open(f) as stream:
+            headers = [x.strip() for x in takewhile(lambda x: x.startswith('#'), stream)]
+        if len(headers) < 2:
+            sys.exit(f"merge_metaphlan_tables: missing database or column header: {f}")
         listmpaVersion.add(headers[0])
-        names = headers[-1].split('#')[1].strip().split('\t')
+        names = headers[-1][1:].strip().split('\t')
+        abundance_index = 1 if gtdb else 2
+        if (len(names) <= abundance_index or names[0] != "clade_name" or
+                names[abundance_index] != "relative_abundance" or len(set(names)) != len(names)):
+            sys.exit(f"merge_metaphlan_tables: invalid profile column header: {f}")
 
         if len(listmpaVersion) > 1:
-            print('merge_metaphlan_tables: profiles from differrent versions of MetaPhlAn, please profile your '
-                  'samples using the same MetaPhlAn version.\n')
-            return
+            sys.exit('merge_metaphlan_tables: profiles from different versions of MetaPhlAn; '
+                     'profile all samples using the same MetaPhlAn version.')
             
         iIn = pd.read_csv(f, sep='\t', skiprows=len(headers), names=names, usecols=[0,2] if not gtdb else range(2), index_col=0)
         # The column is the sample ID: strip ONLY the known trailing suffix. The previous unanchored
@@ -70,12 +76,10 @@ def main( ):
         args.aistms = [x.strip().split()[0] for x in open(args.l)]
 
     if not args.aistms:
-        print('merge_metaphlan_tables: no inputs to merge!')
-        return
+        sys.exit('merge_metaphlan_tables: no inputs to merge!')
 
     if args.o and os.path.exists(args.o) and not args.overwrite:
-        print('merge_metaphlan_tables: output file "{}" exists, specify the --overwrite param to ovrewrite it!'.format(args.o))
-        return
+        sys.exit(f'merge_metaphlan_tables: output file "{args.o}" exists; use --overwrite to replace it.')
 
     merge(args.aistms, open(args.o, 'w') if args.o else sys.stdout, args.gtdb_profiles)
 

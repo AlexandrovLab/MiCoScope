@@ -39,7 +39,7 @@ args = parser.parse_args()
 if args.metaphlan:
     metaphlan_df = pd.read_csv(args.metaphlan, sep="\t", header=1)
     # Extract genus name from MetaPhlAn clade_name (format: g__GenusName)
-    metaphlan_df['genus_name'] = metaphlan_df['clade_name'].str.replace(r'^g__', '', regex=True)
+    metaphlan_df['genus_name'] = metaphlan_df['clade_name'].astype("string").str.replace(r'^g__', '', regex=True)
     metaphlan_df = metaphlan_df.loc[~metaphlan_df['genus_name'].str.contains('GGB|_unclassified', na=False)]
     metaphlan_df = metaphlan_df.dropna(subset=['genus_name'])
     metaphlan_sample_cols = [c for c in metaphlan_df.columns if c not in ('clade_name', 'genus_name')]
@@ -53,15 +53,14 @@ else:
 # Load Bracken genus data
 genus_samples, genus_rows = read_counts(args.bracken_genus, "g")
 bracken_genus_df = pd.DataFrame.from_dict(genus_rows, orient="index", columns=genus_samples).rename_axis("clade_name").reset_index()
-if not genus_rows:
-    raise ValueError("No genus counts available for consensus")
 bracken_genus_df.rename(columns={'#Classification': 'clade_name'}, inplace=True)
+bracken_genus_df['clade_name'] = bracken_genus_df['clade_name'].astype("string")
 bracken_genus_df = bracken_genus_df[~bracken_genus_df['clade_name'].str.contains(r'Viruses|\|s__', na=False)]
 # Exact sample IDs were validated at the count-table boundary.
 bracken_sample_cols = [c for c in bracken_genus_df.columns if c != 'clade_name']
 bracken_genus_df = bracken_genus_df.dropna(subset=['clade_name'])
 # Extract genus name from full taxonomy (d__...|g__GenusName)
-bracken_genus_df['genus_name'] = bracken_genus_df['clade_name'].str.split(r'\|g__', expand=True)[1]
+bracken_genus_df['genus_name'] = bracken_genus_df['clade_name'].str.extract(r'(?:^|\|)g__([^|]+)$', expand=False)
 bracken_genus_df = bracken_genus_df.dropna(subset=['genus_name'])
 print(f"Bracken genus: {len(bracken_genus_df)} genera, {len(bracken_sample_cols)} samples")
 
@@ -77,14 +76,13 @@ species_samples, species_rows = read_counts(args.bracken_species, "s")
 if set(species_samples) != set(genus_samples):
     raise ValueError("Bracken genus/species sample IDs differ")
 bracken_species_df = pd.DataFrame.from_dict(species_rows, orient="index", columns=genus_samples).rename_axis("clade_name").reset_index()
-if not species_rows:
-    raise ValueError("No species counts available for consensus")
 bracken_species_df.rename(columns={'#Classification': 'clade_name'}, inplace=True)
+bracken_species_df['clade_name'] = bracken_species_df['clade_name'].astype("string")
 bracken_species_df = bracken_species_df[~bracken_species_df['clade_name'].str.contains('Viruses', na=False)]
 # Do not strip a filename-like suffix from an already canonical sample ID.
 bracken_species_df = bracken_species_df.dropna(subset=['clade_name'])
-bracken_species_df['genus_name'] = bracken_species_df['clade_name'].str.split(r'\|g__', expand=True)[1].str.split(r'\|s__', expand=True)[0]
-bracken_species_df['species_name'] = bracken_species_df['clade_name'].str.split(r'\|g__', expand=True)[1].str.split(r'\|s__', expand=True)[1]
+bracken_species_df[['genus_name', 'species_name']] = bracken_species_df['clade_name'].str.extract(
+    r'(?:^|\|)g__([^|]+)\|s__([^|]+)$')
 # A species with no genus in its lineage cannot join a genus whitelist; it is dropped, and counted.
 species_without_genus = int(bracken_species_df['species_name'].isna().sum())
 bracken_species_df = bracken_species_df.dropna(subset=['species_name'])
@@ -172,18 +170,22 @@ status = [
     ("samples_above_min_reads", len(samples_above_threshold)),
     ("samples_with_metaphlan", len(metaphlan_sample_cols)),
     ("samples_used_for_consensus", len(common_samples)),
+    ("min_samples_per_profiler", "not_applicable" if passthrough else (len(common_samples) + 99) // 100),
     ("consensus_eligibility_basis", "samples with a MetaPhlAn profile (Bracken-module gate on KrakenUniq root count)"),
     ("genus_rows_out", len(bracken_genus_output)),
     ("species_rows_out", len(bracken_species_output)),
+    ("species_result", "nonempty" if bracken_species_output[species_sample_cols].gt(0).any().any() else "valid_empty"),
     ("species_without_genus_dropped", species_without_genus),
 ]
 pd.DataFrame(status, columns=["key", "value"]).to_csv(args.output_status, sep="\t", index=False)
 
-if passthrough:
+if passthrough or proportions_df.empty:
     # Keep the declared PDF output; say plainly why there is no scatter.
     plt.figure(figsize=(6, 6))
     plt.axis('off')
-    plt.text(0.5, 0.5, "Consensus skipped - Bracken passed through unfiltered\n\n" + reason,
+    message = ("Consensus skipped - Bracken passed through unfiltered\n\n" + reason if passthrough
+               else "Consensus completed - no genera to plot")
+    plt.text(0.5, 0.5, message,
              ha='center', va='center', wrap=True, fontsize=10)
     plt.savefig(args.output)
     sys.exit(0)

@@ -28,6 +28,7 @@ process process_metaphlan {
 
 
     """
+    set -euo pipefail
     ${ToolVersions.record(task, params, 'python3:python')}
     
     # Run the MetaPhlAn script to merge tables
@@ -39,19 +40,16 @@ process process_metaphlan {
 
 
     # Genus level
-    (head -n 2 merged_abundance_table.txt && \
-     grep -E "g__" merged_abundance_table.txt | grep -v "s__") | \
-     sed "s/^.*|//g" > merged_abundance_table_genus.txt
+    awk -F '\t' 'NR <= 2 {print; next} \$1 ~ /g__/ && \$1 !~ /s__/ {sub(/^.*[|]/, ""); print}' \
+      merged_abundance_table.txt > merged_abundance_table_genus.txt
 
     # Species level
-    (head -n 2 merged_abundance_table.txt && \
-     grep -E "s__" merged_abundance_table.txt | grep -v "t__") | \
-     sed "s/^.*|//g" > merged_abundance_table_species.txt
+    awk -F '\t' 'NR <= 2 {print; next} \$1 ~ /s__/ && \$1 !~ /t__/ {sub(/^.*[|]/, ""); print}' \
+      merged_abundance_table.txt > merged_abundance_table_species.txt
 
     # SGB level
-    (head -n 2 merged_abundance_table.txt && \
-     grep -E "t__" merged_abundance_table.txt) | \
-     sed "s/^.*|//g" > merged_abundance_table_SGB.txt
+    awk -F '\t' 'NR <= 2 {print; next} \$1 ~ /t__/ {sub(/^.*[|]/, ""); print}' \
+      merged_abundance_table.txt > merged_abundance_table_SGB.txt
 
     """
 }

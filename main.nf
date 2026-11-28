@@ -463,6 +463,12 @@ workflow COHORT_REPORT {
                  depsOf(["${params.scripts}/build_cohort_report.py", "${params.scripts}/decontam_report.py", "${params.scripts}/batch_report.py"]))
 }
 
+def stageMode(table) {
+    table.withReader { r ->
+        r.readLines().find { it.startsWith('mode\t') }.split('\t', 2)[1]
+    }
+}
+
 workflow {
     // Resolved once: see BOOLEAN PARAMETER NORMALISATION above.
     def skipHostDepletion  = boolParam('skip_host_depletion', params.skip_host_depletion)
@@ -807,6 +813,12 @@ workflow {
                 sample_sheet    : [path: params.sample?.toString(), digest: Provenance.content(params.sample)],
                 metadata_file   : [path: params.metadata_file?.toString(), digest: Provenance.content(params.metadata_file)],
                 stages_requested: RunRecord.stages(params, runFlags),
+                metaphlan_selection: params.start_from == 'beginning' && !skipClassification ? [
+                    index: Mpa.index(params),
+                    mode: Mpa.switched(params) ? 'humann_compatible_switch' :
+                        (Mpa.humannCompatible(Mpa.index(params)) ? 'legacy_index' : 'configured_index'),
+                    humann_incompatible: Mpa.humannRequested(params) && !Mpa.humannCompatible(Mpa.index(params)),
+                ] : null,
                 params          : params.collectEntries { key, value -> [(key): value?.toString()] },
             ],
             dependencies: [
@@ -1227,7 +1239,8 @@ workflow {
             ALIGNMENT_VALIDATION(VALIDATION_TABLE, CLASSIFICATION_READS)
             ALIGNMENT_VALIDATION.out.species.set { VALIDATED_SPECIES }
             ALIGNMENT_VALIDATION.out.genus.set { VALIDATED_GENUS }
-            ALIGNMENT_VALIDATION.out.report.set { VALIDATION_MASK_REPORT }
+            ALIGNMENT_VALIDATION.out.status.set { VALIDATION_STATUS }
+            ALIGNMENT_VALIDATION.out.report.combine(VALIDATION_STATUS).set { VALIDATION_MASK_REPORT }
         }
 
     } // End of: if (params.start_from == 'beginning')
@@ -1253,9 +1266,12 @@ workflow {
             } else {
                 BRACKEN_FILES.map { genus, species, library -> species }.set { PRIMARY_SPECIES }
             }
-            PRIMARY_SPECIES.combine(DECONTAM_LIBRARY)
-                .map { table, library -> tuple('species_run', table, meta, library, 'species',
-                    runValidation ? 'alignment_validated_species' : (!skipConsensus ? 'consensus_or_bracken_passthrough_species' : 'bracken_species')) }
+            def upstream = skipConsensus ? Channel.value('bracken') : CONSENSUS_STATUS.map { stageMode(it) }
+            def alignment = runValidation ? VALIDATION_STATUS.map { stageMode(it) } : Channel.value('not_requested')
+            PRIMARY_SPECIES.combine(DECONTAM_LIBRARY).combine(upstream).combine(alignment)
+                .map { table, library, mode, validation -> tuple('species_run', table, meta, library, 'species',
+                    validation == 'evaluated' ? 'alignment_validated_species' :
+                        (validation == 'skipped_no_candidates' ? "${mode}_species_alignment_skipped_no_candidates" : "${mode}_species")) }
                 .set { ch_for_decontam }
         } else {
             error "Decontamination needs classification output or --start_from decontam"
@@ -1263,19 +1279,22 @@ workflow {
         Decontamination(ch_for_decontam, depsOf([params.decontam_script, "${params.scripts}/decontam_report_evidence.R", params.known_contaminants].findAll()))
         qcParts << Decontamination.out.decontaminated.map { it[3] }
         Decontamination.out.report_evidence.collect().set { DECONTAM_REPORT_EVIDENCE }
+        Decontamination.out.for_batch_correction.filter { prefix, table, validatedMetaFile ->
+            validatedMetaFile.withReader { r -> r.readLine(); r.readLine() != null }
+        }.set { ASSESSABLE_DECONTAM }
         if (params.start_from == 'beginning' || params.taxonomic_rank == 'species') {
-            aggregateDecontaminatedSpecies(Decontamination.out.for_batch_correction,
+            aggregateDecontaminatedSpecies(ASSESSABLE_DECONTAM,
                 depsOf(["${params.scripts}/aggregate_decontaminated_species.py", "${params.scripts}/count_tables.py"]))
             qcParts << aggregateDecontaminatedSpecies.out.status
             // Both ranks go on to batch correction: the species table and the genus table summed from it.
-            Decontamination.out.for_batch_correction
+            ASSESSABLE_DECONTAM
                 .map { prefix, table, metadata -> tuple(prefix, table, metadata, 'species') }
                 .mix(aggregateDecontaminatedSpecies.out.genus
                      .map { prefix, table, metadata -> tuple(prefix, table, metadata, 'genus') })
                 .set { ch_for_batch_corr }
         } else {
             // Preserve explicitly requested standalone genus analysis; it is not the species-first full route.
-            Decontamination.out.for_batch_correction
+            ASSESSABLE_DECONTAM
                 .map { prefix, table, metadata -> tuple(prefix, table, metadata, 'genus') }
                 .set { ch_for_batch_corr }
         }

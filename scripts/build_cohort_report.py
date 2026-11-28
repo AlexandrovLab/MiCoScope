@@ -304,14 +304,17 @@ code{font-family:ui-monospace,SFMono-Regular,monospace;font-size:.92em}
 """
 
 
-def validation_section(path):
+def validation_section(path, status=None):
     """Alignment-validation summary from validation_mask_report.tsv (absent unless it ran)."""
+    title = "<section><h2>Alignment validation</h2>"
+    if status and read_key_values(status).get("mode") == "skipped_no_candidates":
+        return title + "<p>Alignment validation was skipped because no species reached the support threshold. Reference building and alignment were skipped.</p></section>"
     if not path or not path.is_file():
-        return ""
+        return title + "<p>Alignment validation was not run. Taxon calls have no independent alignment support from this run.</p></section>"
     with path.open() as fh:
         rep = list(csv.DictReader(fh, delimiter="\t"))
     if not rep:
-        return ""
+        return title + "<p>No species cells were available for alignment validation.</p></section>"
     tot = {k: sum(int(float(r.get(k) or 0)) for r in rep)
            for k in ("n_validated", "n_validated_group", "n_failed", "n_unsupported", "n_insufficient", "n_not_in_reference",
                      "n_unscored")}
@@ -348,21 +351,39 @@ def validation_section(path):
     return body.replace("</h2>", "</h2>\n  " + tiles, 1)
 
 
+def read_key_values(path):
+    with path.open() as fh:
+        return {r["key"]: r["value"] for r in csv.DictReader(fh, delimiter="\t")}
+
+
 def consensus_banner(path):
     """Say plainly which consensus mode ran; pass-through means no MetaPhlAn cross-check."""
     if not path or not path.is_file():
         return ""
-    with path.open() as fh:
-        st = {r["key"]: r["value"] for r in csv.DictReader(fh, delimiter="\t")}
+    st = read_key_values(path)
     mode = st.get("mode", "?")
     if mode == "consensus":
         return (f'<section><h2>Consensus</h2><p class="lede">Consensus computed from '
                 f'{html.escape(st.get("samples_used_for_consensus", "?"))} sample(s) with a MetaPhlAn profile; '
                 f'{html.escape(st.get("genus_rows_out", "?"))} genera and {html.escape(st.get("species_rows_out", "?"))} '
-                f'species kept.</p></section>')
+                f'species kept. Minimum detections per profiler: '
+                f'{html.escape(st.get("min_samples_per_profiler", "unavailable"))}.</p></section>')
     return (f'<section><h2>Consensus: Bracken pass-through</h2><p class="lede"><b>No MetaPhlAn cross-check '
             f'was possible</b> ({html.escape(st.get("reason", ""))}), so the Bracken tables went downstream '
             f'unfiltered. Treat taxon calls accordingly.</p></section>')
+
+
+def metaphlan_banner(record):
+    selection = (record or {}).get("invocation", {}).get("metaphlan_selection")
+    if not selection:
+        return ""
+    warning = ""
+    if selection["mode"] == "humann_compatible_switch":
+        warning = " Requesting HUMAnN selected the compatible legacy database for primary taxonomy too."
+    elif selection.get("humann_incompatible"):
+        warning = " The selected index is incompatible with HUMAnN 3.9; functional profiling was skipped."
+    return (f'<p><b>MetaPhlAn database selection:</b> {html.escape(selection["mode"])} '
+            f'({html.escape(str(selection["index"]))}).{warning}</p>')
 
 
 def sample_batches(decontam_evidence) -> dict:
@@ -427,7 +448,7 @@ def depth_by_type(rows, batches=None) -> str:
 
 
 def render(rows, record, qc_path, validation_report=None, consensus_status=None, decontam_evidence=None,
-           batch_evidence=None) -> str:
+           batch_evidence=None, validation_status=None) -> str:
     generated = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
     filtering = table(
@@ -516,13 +537,14 @@ def render(rows, record, qc_path, validation_report=None, consensus_status=None,
 {retention_chart(rows)}
 {filtering}
 {classification}
+{metaphlan_banner(record)}
 {consensus_banner(consensus_status)}
 {decontam}
 {depth_by_type(rows, sample_batches(decontam_evidence))}
 {render_decontam_evidence(decontam_evidence, rows)}
 {batch}
 {render_batch_evidence(batch_evidence or [])}
-{validation_section(validation_report)}
+{validation_section(validation_report, validation_status)}
 <footer>
   Sources: <code>{html.escape(str(qc_path.name))}</code> and explicitly supplied current-run
   consensus, alignment-validation, decontamination and batch-correction evidence. Decontamination and batch-correction source hashes and totals are checked before rendering. No results-tree search.<br>
@@ -547,6 +569,7 @@ def main() -> int:
                         help="CONSENSUS_TAXA/consensus_status.tsv, when consensus ran")
     parser.add_argument("--validation-report", type=Path, default=None,
                         help="06_VALIDATION/validation_mask_report.tsv, when alignment validation ran")
+    parser.add_argument("--validation-status", type=Path)
     args = parser.parse_args()
 
     with args.qc_summary.open() as handle:
@@ -562,7 +585,7 @@ def main() -> int:
         record = json.loads(args.provenance.read_text())
 
     args.output.write_text(render(rows, record, args.qc_summary, args.validation_report, args.consensus_status, args.decontam_evidence,
-                                   args.batch_evidence))
+                                   args.batch_evidence, args.validation_status))
     print(f"Cohort report: {len(rows)} sample(s) -> {args.output}")
     return 0
 

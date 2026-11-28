@@ -116,7 +116,7 @@ also writes the reads supporting each validated taxon. Those are sample-derived 
 | `--validation_groups` | `ref/validation_groups.tsv` | species scored together as one taxon (E. coli + Shigella) |
 | `--validation_taxdb` | `<kraken_db>/taxDB` | the NCBI taxonomy used to match names to taxids |
 | `--validation_cache_dir` | `.validation_cache/` in the repo, or `$CMP_VALIDATION_CACHE` | where built references are kept and reused |
-| `--validation_ref` | none | a pre-built `ref-<key>/` folder from the cache: skips the species list and the build (no internet needed; pins one reference across cohorts) |
+| `--validation_ref` | none | a pre-built `ref-<key>/` folder from the cache: after checking candidate support, uses the pinned reference without a build |
 | `--validation_min_confirmed` | 10 | a species with at least `--validation_min_support` Bracken reads but fewer supporting alignments than this is `unsupported`, and its count is zeroed (decision 29; PRISM's cutoff) |
 | `--validation_max_ref_gb` | 40 | refuse a planned reference larger than this many Gb of sequence, checked from RefSeq genome sizes **before** anything is downloaded or indexed |
 | `--validation_refseq_snapshot` | the month the run starts | RefSeq snapshot month (`YYYY-MM`), part of the reference's cache key. Within a month the cached reference is reused; a new month builds a fresh, correctly labelled one. A past month is reused only if still cached; otherwise the build stops (pin it with `--validation_ref`) |
@@ -130,7 +130,9 @@ list), `validation_stats.all.tsv` (every statistic per sample x species), `valid
 decontamination), `validation_mask_report.tsv` (per species: samples validated, failed and insufficient,
 and reads removed; also shown in the cohort report), `decontam_species_vs_genus.tsv`, and `per_sample/` with each batch's statistics. The
 reference itself, with `validation_reference_manifest.tsv` and `missing_species.tsv`, is in the
-cache folder.
+cache folder. If no species reaches the minimum support, reference building and alignment
+are skipped. The species counts and sample columns are preserved, and the published
+`alignment_validation_status.tsv` and cohort report record the reason.
 
 ---
 [Back to the README](../../README.md)

@@ -51,11 +51,13 @@ process validationSpeciesList {
                    "group=${params.validation_group_ani};" +
                    "max_missing=${params.validation_max_missing_frac};t2t=GCF_009914755.1;" +
                    "refseq=${validationSnapshot()};deps=${deps};v5"
+    def taxdb_arg = taxdb ? "--taxdb \"${taxdb}\"" : ""
     """
+    set -euo pipefail
     ${ToolVersions.record(task, params, 'python')}
     python "${params.scripts}/validation_species_list.py" \\
         --species_table "${species_table}" \\
-        --taxdb "${taxdb}" \\
+        ${taxdb_arg} \\
         --min_support ${params.validation_min_support} \\
         --key_settings "${settings}"
     REF_KEY=\$(cat ref_key.txt)
@@ -183,6 +185,7 @@ process applyValidationMask {
     path species_table
     path stats
     path groups
+    val no_candidates
 
     // Digests of the helper scripts / references this task uses (Provenance.code/.data). A val
     // input, so editing a script or swapping a reference invalidates -resume for exactly the
@@ -194,14 +197,16 @@ process applyValidationMask {
     path("validation_matrix.tsv")
     path("validation_stats.all.tsv")
     path("validation_mask_report.tsv"), emit: report
+    path("alignment_validation_status.tsv"), emit: status
 
     script:
     def groups_arg = groups ? "--groups \"${groups}\"" : ""
+    def stats_arg = no_candidates ? "--no-candidates" : "--stats ${stats}"
     """
     ${ToolVersions.record(task, params, 'python')}
     python "${params.scripts}/apply_validation_mask.py" \\
         --species_table "${species_table}" \\
-        --stats ${stats} \\
+        ${stats_arg} \\
         ${groups_arg}
     """
 }
@@ -220,18 +225,20 @@ workflow ALIGNMENT_VALIDATION {
     def groupsFile = params.validation_groups ? file(params.validation_groups, checkIfExists: true) : []
     def taxdb = params.validation_ref ? [] :
         file(params.validation_taxdb ?: "${params.kraken_db}/taxDB", checkIfExists: true)
+    validationSpeciesList(VALIDATION_TABLE, taxdb, validationDeps(["${params.scripts}/validation_species_list.py", "${params.scripts}/validation_common.py", "${params.scripts}/count_tables.py", "${params.scripts}/build_validation_ref.py"]))
+    def candidates = validationSpeciesList.out.species.filter { key, table -> key != 'no_candidates' }
+    def noCandidates = validationSpeciesList.out.species.first().map { key, table -> key == 'no_candidates' }
 
     if (params.validation_ref) {
         def refDir = file(params.validation_ref, checkIfExists: true)
-        Channel.of(tuple('prebuilt',
+        candidates.map { key, table -> tuple('prebuilt',
                 file("${refDir}/validation_reference.mmi", checkIfExists: true),
                 file("${refDir}/contig_labels.tsv", checkIfExists: true),
                 file("${refDir}/validation_reference_manifest.tsv", checkIfExists: true),
-                file("${refDir}/missing_species.tsv", checkIfExists: true)))
+                file("${refDir}/missing_species.tsv", checkIfExists: true)) }
             .first().set { VALIDATION_REF }
     } else {
-        validationSpeciesList(VALIDATION_TABLE, taxdb, validationDeps(["${params.scripts}/validation_species_list.py", "${params.scripts}/validation_common.py", "${params.scripts}/count_tables.py", "${params.scripts}/build_validation_ref.py"]))
-        buildValidationRef(validationSpeciesList.out.species)
+        buildValidationRef(candidates)
         buildValidationRef.out.ref.first().set { VALIDATION_REF }
     }
     // Batches are cut from the samples SORTED by ID, not in arrival order (confirmed twice
@@ -266,13 +273,14 @@ workflow ALIGNMENT_VALIDATION {
     alignForValidation(VALIDATION_BATCHES, VALIDATION_REF,
                        VALIDATION_TABLE.first(), groupsFile,
                        validationDeps(["${params.scripts}/validation_score.py", "${params.scripts}/validation_common.py", "${params.scripts}/count_tables.py"]))
-    applyValidationMask(VALIDATION_TABLE, alignForValidation.out.stats.flatten().collect(), groupsFile,
+    applyValidationMask(VALIDATION_TABLE, alignForValidation.out.stats.flatten().collect().ifEmpty([]), groupsFile, noCandidates,
                         validationDeps(["${params.scripts}/apply_validation_mask.py", "${params.scripts}/validation_common.py", "${params.scripts}/count_tables.py"]))
 
     emit:
     species = applyValidationMask.out.species
     genus = applyValidationMask.out.genus
     report = applyValidationMask.out.report
+    status = applyValidationMask.out.status
 }
 
 process compareDecontamLevels {

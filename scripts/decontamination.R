@@ -45,7 +45,7 @@ detect_delimiter <- function(path, label) {
   if (tab_fields >= comma_fields) "\t" else ","
 }
 
-read_table_strict <- function(path, label) {
+read_table_strict <- function(path, label, allow_empty = FALSE) {
   if (!file.exists(path)) stopf("%s does not exist: %s", label, path)
   delimiter <- detect_delimiter(path, label)
   table <- tryCatch(
@@ -64,7 +64,7 @@ read_table_strict <- function(path, label) {
     ),
     error = function(e) stopf("Failed to parse %s: %s", label, conditionMessage(e))
   )
-  if (nrow(table) == 0L) stopf("%s contains no data rows", label)
+  if (nrow(table) == 0L && !allow_empty) stopf("%s contains no data rows", label)
   if (any(names(table) == "")) stopf("%s contains a blank column name", label)
   if (anyDuplicated(names(table))) {
     duplicates <- unique(names(table)[duplicated(names(table))])
@@ -199,7 +199,7 @@ if (length(overlap_values) > 0L) {
   stopf("Positive and control values overlap: %s", collapse_values(overlap_values))
 }
 
-otu_raw <- read_table_strict(args$otu_table, "OTU table")
+otu_raw <- read_table_strict(args$otu_table, "OTU table", allow_empty = TRUE)
 metadata_raw <- read_table_strict(args$metadata, "metadata")
 
 if (!(args$taxon_column %in% names(otu_raw))) {
@@ -352,7 +352,7 @@ if (length(zero_total_samples) > 0L) {
               if (length(excluded_zero_samples)) paste0(" [", collapse_values(excluded_zero_samples), "]") else ""))
 }
 input_samples <- setdiff(names(sample_totals), excluded_zero_samples)
-missing_metadata <- setdiff(input_samples, metadata_ids)
+missing_metadata <- setdiff(if (length(input_samples)) input_samples else sample_columns, metadata_ids)
 if (length(missing_metadata) > 0L) {
   stopf("OTU samples missing metadata: %s", collapse_values(missing_metadata))
 }
@@ -378,9 +378,12 @@ validated_metadata <- matched_metadata[selected_mask, , drop = FALSE]
 validated_roles <- ifelse(is_control[selected_mask], "control", "positive")
 validated_metadata$decontam_role <- validated_roles
 
-if (length(selected_samples) == 0L) stopf("No samples remain after cohort selection")
-if (!any(validated_roles == "control")) stopf("No selected controls remain after cohort selection")
-if (!any(validated_roles == "positive")) stopf("No selected positives remain after cohort selection")
+no_assessable_samples <- length(input_samples) == 0L
+if (!no_assessable_samples) {
+  if (length(selected_samples) == 0L) stopf("No samples remain after cohort selection")
+  if (!any(validated_roles == "control")) stopf("No selected controls remain after cohort selection")
+  if (!any(validated_roles == "positive")) stopf("No selected positives remain after cohort selection")
+}
 
 selected_batches <- validated_metadata[[args$batch_column]]
 validate_exact_strings(selected_batches, "Selected sample batch", selected_samples)
@@ -413,6 +416,10 @@ batch_eligibility <- do.call(rbind, lapply(batch_levels, function(batch_id) {
   )
 }))
 
+if (no_assessable_samples) {
+  batch_eligibility <- data.frame(batch = character(), n_positive = integer(), n_control = integer(),
+    n_total = integer(), low_power_total_le_4 = logical(), eligible = logical(), reason = character())
+}
 eligible_batches <- batch_eligibility$batch[batch_eligibility$eligible]
 
 selected_counts <- count_matrix[, selected_samples, drop = FALSE]
@@ -422,14 +429,14 @@ filtered_counts <- selected_counts
 filtered_counts[filtered_counts < args$min_abundance] <- 0
 filtered_taxon_sums <- rowSums(filtered_counts)
 filtered_taxon_presence <- rowSums(filtered_counts > 0)
-filtered_prevalence <- filtered_taxon_presence / ncol(filtered_counts)
+filtered_prevalence <- if (ncol(filtered_counts)) filtered_taxon_presence / ncol(filtered_counts) else rep(NA_real_, length(taxon_ids))
 passes_prevalence <- filtered_taxon_sums > 0 & filtered_prevalence >= args$min_prevalence
 evaluated_taxa <- taxon_ids[passes_prevalence]
 # The test gate still uses both roles. Output eligibility depends only on selected
 # positives, including any zero-total positives retained by the library policy.
 positive_samples <- validated_roles == "positive"
 positive_presence <- rowSums(filtered_counts[, positive_samples, drop = FALSE] > 0)
-positive_prevalence <- positive_presence / sum(positive_samples)
+positive_prevalence <- if (sum(positive_samples)) positive_presence / sum(positive_samples) else rep(NA_real_, length(taxon_ids))
 passes_positive_prevalence <- positive_presence > 0L & positive_prevalence >= args$min_prevalence
 biological_taxa <- taxon_ids[passes_positive_prevalence]
 if (length(evaluated_taxa) > 0L && length(eligible_batches) < args$min_batches) {
@@ -673,8 +680,8 @@ for (i in seq_len(nrow(filter_report))) {
   }
 }
 
-result_status <- if (nrow(final_counts) == 0L) "valid_empty" else "nonempty"
-result_reason <- if (nrow(final_counts) > 0L) "retained_taxa" else if (
+result_status <- if (no_assessable_samples) "not_assessable" else if (nrow(final_counts) == 0L) "valid_empty" else "nonempty"
+result_reason <- if (no_assessable_samples) "no_eligible_samples_after_library_policy" else if (nrow(final_counts) > 0L) "retained_taxa" else if (
   length(biological_taxa) == 0L) "no_taxa_after_filters" else "no_taxa_after_decontamination"
 
 all_validation_ids <- c(sample_columns, metadata_ids[!(metadata_ids %in% sample_columns)])
@@ -719,6 +726,7 @@ for (i in seq_len(nrow(sample_validation))) {
 
 # Keep cohort inclusion separate from the result: zero taxa is not a failed sample.
 sample_validation$result_status <- ifelse(sample_validation$final_status == "included", result_status, "not_applicable")
+sample_validation$result_status[sample_validation$sample_id %in% excluded_zero_samples] <- "not_assessable"
 sample_validation$result_reason <- ifelse(sample_validation$final_status == "included", result_reason, sample_validation$reason)
 
 # Which included samples were all-zero in the input table (kept as absence evidence).
@@ -774,6 +782,10 @@ write_tsv(filter_report[positive_presence > 0L & !passes_positive_prevalence, , 
 dir.create(plot_directory, recursive = FALSE)
 grDevices::pdf(plot_file, width = 8, height = 6, onefile = TRUE)
 tryCatch({
+  if (no_assessable_samples) {
+    plot.new()
+    text(0.5, 0.5, "No eligible samples after library policy; decontamination not assessed")
+  } else {
   batch_counts <- rbind(batch_eligibility$n_positive, batch_eligibility$n_control)
   colnames(batch_counts) <- batch_eligibility$batch
   barplot(batch_counts, beside = FALSE, col = c("#B54A35", "#2E6F9E"),
@@ -781,6 +793,7 @@ tryCatch({
           main = "Decontamination batch eligibility")
   legend("topright", legend = c("Positive", "Control"),
          fill = c("#B54A35", "#2E6F9E"), bty = "n")
+  }
   if (length(evaluated_taxa) > 0L) {
   detected_per_batch <- tapply(contaminants_by_batch$contaminant,
                                contaminants_by_batch$batch, sum)
@@ -799,7 +812,8 @@ tryCatch({
   grDevices::dev.off()
 })
 
-analysis_status <- if (length(evaluated_taxa) == 0L) "not_run_no_taxa_after_filters" else if (any(contaminants_final$callable)) "evaluated" else "insufficient_evidence"
+analysis_status <- if (no_assessable_samples) "not_run_no_eligible_samples" else if (
+  length(evaluated_taxa) == 0L) "not_run_no_taxa_after_filters" else if (any(contaminants_final$callable)) "evaluated" else "insufficient_evidence"
 summary_lines <- c(
   "DECONTAMINATION SUMMARY",
   "=======================",
