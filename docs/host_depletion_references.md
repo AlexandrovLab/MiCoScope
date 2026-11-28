@@ -48,6 +48,12 @@ The old `human-GCA-phix-db.mmi` is kept for reproducing earlier runs (pksProfile
 
 ## Re-checking
 
+To prepare just the two default indexes in scratch, run `scripts/download_references.sh --host-only`
+from the scratch directory. It verifies the pinned archives and PhiX before publishing the FASTAs
+into `ref/`. The GRCh38.p14 RefSeq MD5 is from [NCBI's release checksums](https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/001/405/GCF_000001405.40_GRCh38.p14/md5checksums.txt).
+The T2T and PhiX SHA-256 values come from the deployed build's `human-T2T-phiX-db.sha256` record.
+Run `scripts/create_minimap2_indexes.sh` in this scratch directory to build the two indexes.
+
 Identity, cheap (a few kB of each index; what `conf/databases.tsv` freezes as `mmi:dictionary`): every
 run does it. Integrity, expensive (reads the whole 9 GB file; run deliberately, not per run):
 
