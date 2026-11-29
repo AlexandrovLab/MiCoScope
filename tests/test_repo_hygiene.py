@@ -100,12 +100,15 @@ class CondaEnvHygiene(unittest.TestCase):
                 self.assertNotIn("repo.anaconda.com", text)
 
     def test_extraction_comment_names_the_locked_samtools(self):
-        """The category-0 routing claim must name the samtools the lockfile installs."""
-        m = re.search(r"/samtools-(\d+(?:\.\d+)+)-", _read(LOCK / "samtools_env.linux-64.txt"))
-        self.assertIsNotNone(m, "samtools not found in the samtools_env lockfile")
-        self.assertIn(f"samtools {m.group(1)}", _read(REPO / "Modules" / "extract_reads.nf"),
-                      "Modules/extract_reads.nf does not cite the locked samtools version; re-check the "
-                      "FLAG 4 / AS < 30 routing on it and update the comment")
+        """The category-0 routing claim identifies the SAMtools and HTSlib versions tested."""
+        lock = _read(LOCK / "samtools_env.linux-64.txt")
+        module = _read(REPO / "Modules" / "extract_reads.nf")
+        for package in ("samtools", "htslib"):
+            with self.subTest(package=package):
+                match = re.search(rf"/{package}-(\d+(?:\.\d+)+)-", lock)
+                self.assertIsNotNone(match, f"{package} not found in the samtools_env lockfile")
+                self.assertIn(f"{package} {match.group(1)}", module,
+                              "Re-check FLAG 4 / AS < 30 routing and update the module comment")
 
     def test_no_env_is_prebuilt_outside_nextflow(self):
         """Every environment, batch correction included, is built by Nextflow from a lockfile;

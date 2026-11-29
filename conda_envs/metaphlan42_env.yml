@@ -12,4 +12,5 @@ dependencies:
   - python=3.11
   - metaphlan=4.2.6
   - bowtie2=2.5.5
-  - samtools=1.24
+  - samtools=1.25
+  - htslib=1.25

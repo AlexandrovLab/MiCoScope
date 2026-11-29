@@ -13,3 +13,5 @@ dependencies:
   - metaphlan=4.1.1
   - bowtie2=2.5.4
   - diamond=2.1.12
+  - samtools=1.25
+  - htslib=1.25

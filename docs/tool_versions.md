@@ -3,6 +3,19 @@
 Every conda environment runs from an exact lockfile (`conda_envs/lock/<env>.linux-64.txt`,
 `conda list --explicit --md5`). The `.yml` files are the human-readable source the lockfiles are solved from.
 
+## Updated 2026-11-29 (PR-E)
+
+| Tool | Before | Now | Release environments |
+|---|---|---|---|
+| fastp | 1.3.7 | 1.4.0 | fastp_env |
+| SAMtools and HTSlib | 1.24 | 1.25 | samtools_env, minimap2_env, metaphlan4_env, metaphlan42_env, humann3_env |
+
+PR-E uses the Bioconda Linux builds and keeps minimap2, MetaPhlAn, and HUMAnN at
+their existing versions. The Linux locks include compatible compression, HTTP, and
+R-related dependency builds where the HTSlib requirements affect the existing environment.
+The regression covers FASTQ filtering, BAM and CRAM extraction, `samtools fastq -N`
+read names, and low-alignment-score rescue.
+
 ## Updated 2026-10-26 (branch `feat/tool-bump`)
 
 | Env | Tool | Before | Now | Why / what can change |
@@ -10,7 +23,7 @@ Every conda environment runs from an exact lockfile (`conda_envs/lock/<env>.linu
 | minimap2_env | minimap2 | 2.28 | 2.31 | Latest. Same flags. Host depletion. |
 | minimap2_env, samtools_env, metaphlan4_env | samtools | 1.21 / 1.22 | 1.24 | Latest. Same subcommands. |
 | validation_env | minimap2 | 2.28 | 2.31 | Same as host depletion, so both alignments use one version. |
-| fastp_env | fastp | 0.24.0 | 1.3.7 | Version pksProfiler validated (1.4.0 exists, not yet validated). **Can move read counts:** fastp 1.x enables poly-G trimming for more read-name prefixes and allows one indel in adapter matching. The JSON layout read by `filter_reads.nf` is unchanged. |
+| fastp_env | fastp | 0.24.0 | 1.3.7 | Version pksProfiler validated at the time. **Can move read counts:** fastp 1.x enables poly-G trimming for more read-name prefixes and allows one indel in adapter matching. The JSON layout read by `filter_reads.nf` is unchanged. |
 | krakenUniq_bracken_env | bracken | 2.9 | 3.1p1 | Same flags (`-d -i -o -w -r -l -t`). Prints `Bracken v3.0.1` (upstream did not update VERSION). In pksProfiler, the abundance and mpa tables were identical; the per-node column of the `-w` report changed. The env was also reduced from a 134-package export to what the task runs (python 3.12, krakenuniq, bracken, gawk, gzip, coreutils). |
 | metaphlan4_env | bowtie2 | 2.5.4 | 2.5.5 | Patch release; reads the same mpa_vJun23 index. |
 

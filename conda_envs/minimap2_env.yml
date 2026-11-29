@@ -7,4 +7,5 @@ channels:
 
 dependencies:
   - minimap2=2.31
-  - samtools=1.24
+  - samtools=1.25
+  - htslib=1.25
