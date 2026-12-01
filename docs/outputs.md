@@ -32,7 +32,12 @@ files without a matching record, use a fresh output directory to preserve them.
 Run records are written **outside** the repository, under the launch directory, so
 concurrent runs do not overwrite each other's measurements:
 
-| `pipeline_info/` | Contents |
+Each launch writes into its own folder, `pipeline_info/<launch_id>/` (date, time and a random
+suffix), and `pipeline_info/latest` links to the newest; two runs started from the same directory
+therefore never read or overwrite each other's trace or report (review T04). A fixed `--tracedir`
+replaces the per-launch folder and is the user's to keep unique.
+
+| `pipeline_info/<launch_id>/` | Contents |
 |---|---|
 | `RUN_REPORT.txt` | the run in reading order, appended per session — status, reproducibility, per-process cost, the conda envs specified, and *TOOL VERSIONS (as run)*: what each task actually executed |
 | `provenance/<sessionId>_<runName>.json` | the complete machine-readable record, one per launch (a `-resume` adds a new file). It carries SHA-256 digests of the cohort tables (`outputs.cohort_tables`), the conda envs this run used, ConQuR/cqrReg versions, and a digest of `conda_envs/` |

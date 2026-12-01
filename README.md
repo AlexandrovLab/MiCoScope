@@ -184,8 +184,8 @@ Under `--outdir`; each folder can be moved with its own parameter.
 | `HUMANN3/` | gene families and pathways |
 | `QC_SUMMARY/` | `cmp.qc.summary.tsv` (one row per sample, 88 columns), `bracken_count_components.tsv` (per sample and taxon: Bracken's directly assigned, redistributed and estimated counts) and `cmp_cohort_report.html` |
 
-Run records (`trace.txt`, `report.html`, `RUN_REPORT.txt`, `provenance/`) go to `pipeline_info/` in the
-launch directory. Details: [Outputs](docs/outputs.md).
+Run records (`trace.txt`, `report.html`, `RUN_REPORT.txt`, `provenance/`) go to one folder per launch,
+`pipeline_info/<launch_id>/`, in the launch directory; `pipeline_info/latest` points at the newest. Details: [Outputs](docs/outputs.md).
 
 ## Testing
 

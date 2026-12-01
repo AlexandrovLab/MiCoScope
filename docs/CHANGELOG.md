@@ -2,6 +2,13 @@
 
 Not yet released; these are the changes since the last tagged state of `main`.
 
+- **Each launch keeps its own execution records (review T04).** `trace.txt`, `report.html`,
+  `timeline.html`, the DAG, `RUN_REPORT.txt` and the provenance record went to fixed names under
+  `pipeline_info/`, so two runs launched from one directory overwrote each other and a finaliser
+  could read the other run's trace. They now go to `pipeline_info/<launch_id>/`;
+  `pipeline_info/latest` links to the newest launch. Results are unchanged; scripts that read
+  `pipeline_info/trace.txt` should read `pipeline_info/latest/trace.txt`.
+
 - **Consensus reports genera that only one profiler named (reviews S29, S07).** Genus consensus
   matches KrakenUniq and MetaPhlAn by exact name, so a renamed or reclassified genus looked like
   disagreement. `CONSENSUS_TAXA/consensus_unmatched_genera.tsv` lists every genus detected under a

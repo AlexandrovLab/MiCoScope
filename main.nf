@@ -880,6 +880,7 @@ workflow {
         ])
     )
     log.info "Provenance record: ${params.tracedir}/provenance/${workflow.sessionId}_${workflow.runName}.json"
+    LaunchDir.linkLatest(params.tracedir)   // pipeline_info/latest -> this launch (T04)
 
     // ============================================================================
     // CONDITIONAL WORKFLOW BASED ON ENTRY POINT

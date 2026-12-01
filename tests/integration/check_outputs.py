@@ -41,6 +41,13 @@ def read_tsv(path):
         return list(csv.DictReader(fh, delimiter="\t"))
 
 
+def info(run):
+    """This run's execution records: pipeline_info/<launch_id>/ via the latest link (review T04);
+    a plain pipeline_info/ for runs made before per-launch folders."""
+    latest = run / "pipeline_info" / "latest"
+    return latest if latest.exists() else run / "pipeline_info"
+
+
 def exit_status(run):
     try:
         return int((run / "exit_status").read_text().strip())
@@ -50,7 +57,7 @@ def exit_status(run):
 
 def task_dirs(run, process):
     """Work dirs of every task of `process` in this run, from pipeline_info/trace.txt."""
-    trace = run / "pipeline_info/trace.txt"
+    trace = info(run) / "trace.txt"
     if not trace.exists():
         return []
     dirs = []
@@ -71,7 +78,7 @@ def run_a(fx, run, expected):
     res = run / "results"
     samples = expected["samples"]
     check("A: pipeline exit status 0", exit_status(run) == 0, f"exit={exit_status(run)}")
-    if not (run / "pipeline_info/trace.txt").exists():
+    if not (info(run) / "trace.txt").exists():
         # Nothing ran (e.g. a compile error): one clear failure, not 70 derivative ones.
         check("A: pipeline started any task (see runA/nextflow.stdout)", False, "no trace.txt")
         return
@@ -199,11 +206,11 @@ def run_a(fx, run, expected):
         check(f"A: {s} every FastQC stage/mate is a separate MultiQC sample (T11)",
               all(w in mq_names for w in want), f"{sum(w in mq_names for w in want)}/{len(want)}")
     check("A: cohort report", (res / "QC_SUMMARY/cmp_cohort_report.html").exists())
-    prov = list((run / "pipeline_info/provenance").glob("*.json")) if (run / "pipeline_info/provenance").exists() else []
+    prov = list((info(run) / "provenance").glob("*.json")) if (info(run) / "provenance").exists() else []
     check("A: provenance record written", len(prov) >= 1, f"{len(prov)} files")
     on = sum(1 for e in samples.values() if e["low_as_mode"] == "on")
     off = sum(1 for e in samples.values() if e["low_as_mode"] == "off")
-    report = run / "pipeline_info/RUN_REPORT.txt"
+    report = info(run) / "RUN_REPORT.txt"
     text = report.read_text() if report.exists() else ""
     check(f"A: RUN_REPORT LOW-SCORE RESCUE section (off {off}, on {on})",
           "LOW-SCORE RESCUE" in text and f"off {off}   on {on}" in text)
@@ -211,7 +218,7 @@ def run_a(fx, run, expected):
     # ---- runtime tool versions (audit K06/K07): every recording task wrote a record, every tool
     # ran from its own env at its pin -- except the KrakenUniq stub, a shell function, which the
     # record must flag (integration.config checks Bracken in warn mode for exactly that reason).
-    trace = run / "pipeline_info/trace.txt"
+    trace = info(run) / "trace.txt"
     rows_t = read_tsv(trace) if trace.exists() else []
     check("A: trace has a workdir column", bool(rows_t) and "workdir" in rows_t[0])
     statuses, missing_rec = {}, []
@@ -246,7 +253,7 @@ def run_b(fx, run, expected, batch_correction):
     res = run / "results"
     e = expected["decontam_run_b"]
     code = exit_status(run)
-    if not (run / "pipeline_info/trace.txt").exists():
+    if not (info(run) / "trace.txt").exists():
         check("B: exit status 0" if batch_correction == "off" else "B: pipeline ran", False, f"exit={code}, no trace.txt")
         return
     if batch_correction == "on":
@@ -309,7 +316,7 @@ def run_d(fx, run):
     """Audit C04: a missing covariate stops at launch and is named; no task runs."""
     check("D: launch-time stop (non-zero exit)", exit_status(run) not in (None, 0), f"exit={exit_status(run)}")
     check("D: error names the missing covariate", log_has(run, "lacks: bmi"))
-    check("D: no task ran", not (run / "pipeline_info/trace.txt").exists() or len(read_tsv(run / "pipeline_info/trace.txt")) == 0)
+    check("D: no task ran", not (info(run) / "trace.txt").exists() or len(read_tsv(info(run) / "trace.txt")) == 0)
 
 
 def run_f(fx, run):

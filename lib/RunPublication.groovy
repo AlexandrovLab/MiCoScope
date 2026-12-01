@@ -17,6 +17,7 @@ class RunPublication {
         'krakenuniq_bracken_dir', 'metaphlan4_dir', 'humann3_dir', 'consensus_taxa_dir',
         'decontam_dir', 'batch_corr_dir', 'validation_dir',
     ]
+    private static final List PER_LAUNCH = ['launch_id', 'tracedir']
     private final Map<Path, List<Path>> targets
     private final List<FileChannel> locks = []
     private final String attempt
@@ -41,7 +42,11 @@ class RunPublication {
         owners.sort { it.toString() }.each { owner ->
             targets[owner] = outputs.findAll { it.startsWith(owner) }
         }
-        def settings = new TreeMap(params.collectEntries { key, value -> [(key.toString()): value?.toString()] })
+        // launch_id and the tracedir built from it are new on every launch (per-launch execution
+        // records, review T04); they say where this launch's trace goes, not what it computes, so a
+        // same-setting -resume must not see them as changed settings.
+        def settings = new TreeMap(params.findAll { key, value -> !(key.toString() in PER_LAUNCH) }
+            .collectEntries { key, value -> [(key.toString()): value?.toString()] })
         def inputs = ['sample', 'metadata_file', 'consensus_otu_table', 'decontam_otu_table']
             .findAll { params.containsKey(it) && params[it] }
             .collectEntries { key -> [(key): Provenance.content(params[key]) ?: Provenance.data(params[key])] }
