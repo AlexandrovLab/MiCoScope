@@ -7,4 +7,5 @@ channels:
 
 dependencies:
   - python=3.10
-  - samtools=1.24
+  - samtools=1.25
+  - htslib=1.25

@@ -96,10 +96,10 @@ process extractReads {
     # read sequences in the task log. Verified on samtools 1.21 with a synthetic BAM and
     # CRAM: `-o FILE` wrote 3 of 5 reads and leaked the other 2; naming neither -o nor -0
     # writes all 5 and leaks nothing. Same defect as pksProfiler.
-    # The locked env (conda_envs/lock/samtools_env) is samtools 1.24 / htslib 1.24; the routing is
-    # re-checked on exactly that build, for both the FLAG 4 and the AS < 30 branch, with BAM and CRAM, by
-    # a one-off routing check on 26 Oct 2026 (4 of 4 cases pass), and
-    # tests/test_repo_hygiene.py fails if the lockfile's samtools moves without this line.
+    # The locked env (conda_envs/lock/samtools_env) uses samtools 1.25 / htslib 1.25.
+    # PR-E checks routing for the FLAG 4 and AS < 30 branches in BAM and CRAM, including
+    # category-0 names, mate suffixes, and reverse-strand sequence and quality.
+    # tests/test_repo_hygiene.py ties this check to the locked tool versions.
     # Stream every category to stdout and compress it, so nothing is routed away.
     # Primary records are counted in the SAME decode pass (tee into counting fifos), so the
     # library denominator costs no second read of a 50-90 GB CRAM.
