@@ -2,6 +2,12 @@
 
 Not yet released; these are the changes since the last tagged state of `main`.
 
+- **The HUMAnN-only MetaPhlAn profile uses vJun23_202403 (review D04); changes only HUMAnN runs.**
+  `--metaphlan_db_vjun23` on TSCC moves from mpa_vJun23_CHOCOPhlAnSGB_202307 to the 202403 release,
+  the same vJun23 generation (HUMAnN 3.9 accepts it) with corrected taxonomy assignments. Main
+  taxonomy (vJan26) is unaffected. Fetched 1 Dec 2026, both archives md5-verified; frozen in
+  `conf/databases.tsv`.
+
 - **Follow-ups to the round-2 review PRs (#11, #13, #14, #15).** Decontamination stops with a clear
   message when no positive sample is selected, instead of dividing by zero. A broken validation cache
   now says how to recover (remove that `ref-<key>` folder or use a new cache folder). Stale comments
