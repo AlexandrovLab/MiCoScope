@@ -168,6 +168,7 @@ params.extract_low_score_mapped = "auto"   // auto | on | off
 // not_assessable_<reason>. exclude (default): the sample stops at that point and enters no cohort table;
 // flag: it carries on, and only the QC summary / RUN_REPORT mark it.
 params.qc_floor_action = "exclude"          // exclude | flag
+params.allow_shared_inputs = false   // true: one file under several sample IDs warns instead of stopping (T02)
 params.min_reads_after_depletion = 0        // 0 = off. No calibrated value exists yet
 
 // Output directories. Everything publishes under --outdir, which defaults to RESULTS/ in
@@ -423,6 +424,14 @@ def humannDbGuard(boolean skip) {
 // route (counts from mapReads) and the host-depleted entry (counts from countHostDepleted), so a
 // sample is kept or excluded identically whichever way it enters (review T05). `counts` emits
 // <sample>.depletion_counts.tsv files. Outside the workflow block: v1-parser 65,535-char limit.
+// One file, one sample (review T02; lib/InputIdentity.groovy). rows: [sampleID, [Path, ...]].
+def checkSharedInputs(List rows) {
+    def msg = InputIdentity.problem(rows)
+    if (!msg) return
+    if (params.allow_shared_inputs.toString() == 'true') log.warn "--allow_shared_inputs true: ${msg}"
+    else error msg
+}
+
 def depthFloor(reads, counts, long min, String action) {
     if (min <= 0) return reads
     def floored = reads.join(counts.map { QcFloor.depleted(it) })
@@ -945,6 +954,7 @@ workflow {
                               "-- note that surrounding whitespace is stripped, so ' A ' " +
                               "and 'A' are the same ID."
                     }
+                    checkSharedInputs(rows.collect { [it[0], it[2]] })
                     return rows
                 }
                 .flatMap()
@@ -1077,6 +1087,7 @@ workflow {
                     if (!rows) error "Host-depleted sample sheet has no data rows"
                     def ids = rows.collect { it[0] }
                     if (ids.unique(false).size() != ids.size()) error "Duplicate host-depleted sample IDs"
+                    checkSharedInputs(rows.collect { [it[0], [it[1]]] })
                     rows
                 }
                 .flatMap()

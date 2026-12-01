@@ -2,6 +2,13 @@
 
 Not yet released; these are the changes since the last tagged state of `main`.
 
+- **One sequencing file can no longer be listed under two sample IDs (review T02).** Unique IDs were
+  enforced, but two IDs pointing at the same file gave two identical profiles (pseudoreplicates).
+  Files are compared by identity (real path and inode), so relative/absolute paths, symlinks, R1/R2
+  swapped across samples and one file given as both mates are caught; distinct libraries of one
+  patient still pass, and a shared CRAM reference is never compared. Both entry routes stop at
+  launch; `--allow_shared_inputs true` warns instead, for deliberate technical replicates.
+
 - **Rebuilding a validation reference from its manifest now checks the human genome too (review
   T08).** `--from_manifest` verified every microbial genome's md5 but skipped the human T2T record,
   so a replaced T2T file went unnoticed. The manifest must hold exactly one human record, with the
