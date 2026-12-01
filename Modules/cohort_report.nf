@@ -32,7 +32,11 @@ process cohortReport {
 
     script:
     def decontam_arg = decontam_evidence ? decontam_evidence.collect { "--decontam-evidence \"${it}\"" }.join(" ") : ""
-    def validation_arg = validation_report ? "--validation-report \"${validation_report}\"" : ""
+    def validation_files = validation_report instanceof List ? validation_report : [validation_report]
+    def validation_arg = validation_files.collect { path ->
+        def option = path.name == 'alignment_validation_status.tsv' ? 'validation-status' : 'validation-report'
+        "--${option} \"${path}\""
+    }.join(" ")
     def consensus_arg = consensus_status ? "--consensus-status \"${consensus_status}\"" : ""
     def batch_arg = batch_evidence ? batch_evidence.collect { "--batch-evidence \"${it}\"" }.join(" ") : ""
     // This launch's provenance record, by exact name (<sessionId>_<runName>.json under tracedir),

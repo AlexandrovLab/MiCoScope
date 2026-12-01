@@ -46,7 +46,7 @@ workflow {
     validationSpeciesList(table, file(params.validation_taxdb, checkIfExists: true), dig(["validation_species_list.py", "validation_common.py", "build_validation_ref.py"]))
     buildValidationRef(validationSpeciesList.out.species)
     alignForValidation(BATCHES, buildValidationRef.out.ref.first(), table, groups, dig(["validation_score.py", "validation_common.py"]))
-    applyValidationMask(table, alignForValidation.out.stats.flatten().collect(), groups, dig(["apply_validation_mask.py", "validation_common.py"]))
+    applyValidationMask(table, alignForValidation.out.stats.flatten().collect(), groups, false, dig(["apply_validation_mask.py", "validation_common.py"]))
     compareDecontamLevels(file("${params.e2e_dir}/species.contaminants_final.tsv"),
                           file("${params.e2e_dir}/genus.contaminants_final.tsv"), dig(["compare_decontam_levels.py", "validation_common.py"]))
 }

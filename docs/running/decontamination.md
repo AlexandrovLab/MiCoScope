@@ -154,6 +154,11 @@ statistical test, the manifest records `not_run_no_taxa_after_filters`. This is 
 that a sample is biologically free of microbes. Malformed counts, inconsistent declared
 rank, missing metadata and the existing library/cohort guards still cause errors.
 
+A header-only input with valid sample columns uses the same library and sample checks.
+If the library policy excludes every sample, the manifest and report record
+`not_assessable` and the sample ledger records each exclusion. There is no selected
+cohort for genus roll-up or batch correction.
+
 Species lacking a genus parent remain in the species table and in the genus-exclusion
 ledger. If none of the surviving species can be summed to genus, the genus table is
 header-only and the per-sample `genus_rollup_status.tsv` records

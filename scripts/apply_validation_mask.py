@@ -23,10 +23,13 @@ from validation_common import genus_clade, label_of, read_groups, read_species_t
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--species_table", required=True)
-    ap.add_argument("--stats", nargs="+", required=True, help="<sample>.validation_stats.tsv files")
+    ap.add_argument("--stats", nargs="+", default=[], help="<sample>.validation_stats.tsv files")
+    ap.add_argument("--no-candidates", action="store_true", help="Reference and alignment skipped because no species reached the support threshold")
     ap.add_argument("--groups", default=None)
     ap.add_argument("--out_dir", default=".")
     a = ap.parse_args(argv)
+    if a.no_candidates == bool(a.stats):
+        ap.error("Supply validation stats, or declare a skipped no-candidate run")
 
     groups = read_groups(a.groups)
     samples, table = read_species_table(a.species_table)
@@ -67,13 +70,13 @@ def main(argv=None):
                 status[key] = r["status"]
                 records.append(line)
     missing = set(samples) - seen_samples
-    if missing:
+    if missing and not a.no_candidates:
         sys.exit(f"ERROR: no validation stats for sample(s): {sorted(missing)}")
     missing_cells = expected - set(status)
-    if missing_cells:
+    if missing_cells and not a.no_candidates:
         sys.exit(f"ERROR: no validation status for positive sample/taxon cell(s): {sorted(missing_cells)[:3]}")
     with open(os.path.join(a.out_dir, "validation_stats.all.tsv"), "w") as allout:
-        allout.write(header or "")
+        allout.write(header or "sample\ttaxon\tstatus\n")
         allout.writelines(records)
 
     masked = {}
@@ -123,6 +126,8 @@ def main(argv=None):
         for clade, c in report.items():
             out.write(clade + "\t" + "\t".join(str(c[k]) for k in keys) + f"\t{fmt(c['reads_removed'])}\n")
     n_failed = sum(c["failed"] + c["unsupported"] for c in report.values())
+    with open(os.path.join(a.out_dir, "alignment_validation_status.tsv"), "w") as out:
+        out.write("key\tvalue\nmode\t" + ("skipped_no_candidates" if a.no_candidates else "evaluated") + "\n")
     print(f"masked {n_failed} sample x species cell(s); "
           f"{sum(c['reads_removed'] for c in report.values()):g} Bracken reads removed")
 

@@ -162,6 +162,9 @@ def render_bundle(path, qc_rows=None):
             'Retained taxa are not certified contamination-free. A valid-empty output is not a biological negative.</p>']
     out += [f'<p><b>Input:</b> {esc(m["input_source"])} — {esc(m["input_filename"])}. '
             f'<b>Units:</b> {esc(m["count_unit"])}.</p>']
+    if m['result_status'] == 'not_assessable':
+        out += ['<p><b>Decontamination could not be assessed.</b> No samples remained after the library policy. '
+                'See the sample ledger for the exclusion reasons.</p>']
     if m['input_source'] == 'consensus_or_bracken_passthrough_species':
         out += ['<p>The Consensus section above identifies whether MetaPhlAn consensus or Bracken pass-through actually ran.</p>']
     ranknote = ('Species-level decontamination. Any downstream genus table is summed from retained species; this panel is not a direct genus-level test.'
@@ -246,7 +249,7 @@ def render_bundle(path, qc_rows=None):
         filters = {r['taxon_id']: r for r in d['filter_report.tsv']}
         for row in ledger:
             r = filters.get(row['taxon_id'])
-            if r is not None:
+            if r is not None and number(r['test_prevalence_denominator']) > 0:
                 row['positive_detection'] = (
                     f"{r['biological_positive_detected']} / {r['biological_prevalence_denominator']} "
                     f"({100 * float(r['biological_prevalence']):.6g}%)")

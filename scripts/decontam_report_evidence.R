@@ -24,12 +24,13 @@ flow$lost_detected_taxa <- c(NA_integer_, -diff(flow$detected_taxa))
 write_tsv(flow, file.path(report_dir, "stage_flow.tsv"))
 
 # Complete reason ledger, including explicitly removed taxa absent from filter_report.
-ledger <- data.frame(taxon_id = rownames(report_input_counts),
+input_taxa <- nrow(report_input_counts)
+ledger <- data.frame(taxon_id = as.character(rownames(report_input_counts)),
   input_all_samples = rowSums(report_input_counts),
   input_selected_samples = rowSums(report_input_counts[, selected_samples, drop = FALSE]),
-  after_abundance = 0, final_count = 0, known_contaminant = NA,
-  final_action = "remove", terminal_reason = "declared_taxon_removal",
-  n_evaluable_batches = NA_integer_, detected_batch_count = NA_integer_,
+  after_abundance = numeric(input_taxa), final_count = numeric(input_taxa), known_contaminant = rep(NA, input_taxa),
+  final_action = rep("remove", input_taxa), terminal_reason = rep("declared_taxon_removal", input_taxa),
+  n_evaluable_batches = rep(NA_integer_, input_taxa), detected_batch_count = rep(NA_integer_, input_taxa),
   stringsAsFactors = FALSE)
 if (flag_known) ledger$known_contaminant <- norm_species(ledger$taxon_id) %in% known_species
 ix <- match(filter_report$taxon_id, ledger$taxon_id)
@@ -62,7 +63,11 @@ for (stage in c("selected_cohort", "abundance", "prevalence", "final")) {
       eligible = g$batch %in% eligible_batches, stringsAsFactors = FALSE)
   }
 }
-write_tsv(do.call(rbind, group_rows), file.path(report_dir, "batch_type_summary.tsv"))
+group_summary <- if (length(group_rows)) do.call(rbind, group_rows) else data.frame(
+  stage=character(), batch=character(), sample_type=character(), role=character(), samples=integer(),
+  count_sum=numeric(), detected_taxa=integer(), positive_cells=integer(), possible_cells=integer(),
+  samples_with_counts=integer(), eligible=logical())
+write_tsv(group_summary, file.path(report_dir, "batch_type_summary.tsv"))
 
 # Per-taxon detection frequencies at the actual decontam test input, both roles.
 detection_rows <- list(); di <- 0L

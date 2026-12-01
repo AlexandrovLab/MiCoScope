@@ -234,6 +234,8 @@ def terminal_state(row: dict, stages: list[str], input_type: str | None, humann_
     decontam = row.get("decontam_final_status")
     if _known(decontam) and decontam != "included":
         reason = re.sub(r"[^a-z0-9]+", "_", (row.get("_decontam_reason") or decontam).lower()).strip("_")
+        if row.get("decontam_result_status") == "not_assessable":
+            return f"not_assessable_decontam_{reason or 'unspecified'}"
         return f"excluded_decontam_{reason or 'unspecified'}"
     if row.get("decontam_result_status") == "valid_empty":
         return "completed_valid_empty_decontamination"

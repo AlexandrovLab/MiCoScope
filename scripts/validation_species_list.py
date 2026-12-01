@@ -23,7 +23,7 @@ from validation_common import label_of, read_species_table, spaced, species_from
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--species_table", required=True)
-    ap.add_argument("--taxdb", required=True, help="taxDB from the KrakenUniq database")
+    ap.add_argument("--taxdb", help="taxDB from the KrakenUniq database (omit for a prebuilt reference)")
     ap.add_argument("--min_support", type=int, default=25)
     ap.add_argument("--key_settings", default="", help="build settings folded into the cache key")
     ap.add_argument("--out", default="validation_species.tsv")
@@ -48,15 +48,16 @@ def main(argv=None):
     # Match on the normalised label: the table says 'Escherichia_coli', taxDB 'Escherichia coli'.
     by_label = {label_of(n): n for n in wanted}
     taxid, canonical, ambiguous = {}, {}, set()
-    with open(a.taxdb) as fh:
-        for line in fh:
-            f = line.rstrip("\n").split("\t")
-            if len(f) >= 4 and f[3] == "species" and label_of(f[2]) in by_label:
-                n = by_label[label_of(f[2])]
-                if n not in taxid:
-                    taxid[n], canonical[n] = f[0], f[2]
-                elif taxid[n] != f[0]:
-                    ambiguous.add(n)   # two taxDB species share this label
+    if a.taxdb:
+        with open(a.taxdb) as fh:
+            for line in fh:
+                f = line.rstrip("\n").split("\t")
+                if len(f) >= 4 and f[3] == "species" and label_of(f[2]) in by_label:
+                    n = by_label[label_of(f[2])]
+                    if n not in taxid:
+                        taxid[n], canonical[n] = f[0], f[2]
+                    elif taxid[n] != f[0]:
+                        ambiguous.add(n)   # two taxDB species share this label
     # An ambiguous label gets no taxid rather than whichever came first in taxDB; the builder then
     # falls back to the name, and the species is flagged below.
     for n in ambiguous:
@@ -69,12 +70,9 @@ def main(argv=None):
             # species column in taxDB/RefSeq spelling (spaces), for the name fallback in the build
             out.write(f"{label_of(name)}\t{canonical.get(name, spaced(name))}\t{taxid.get(name, 'NA')}\t{mx:g}\t{n_ok}\n")
 
-    if not rows:
-        sys.exit(f"ERROR: no species has >= {a.min_support} reads in any sample of {a.species_table}; "
-                 "there is nothing to validate. Lower --validation_min_support or turn validation off.")
     key_src = ",".join(sorted(taxid.get(n, "NA:" + n) for n in wanted)) + "|" + a.key_settings
     with open(a.key_out, "w") as out:
-        out.write(hashlib.sha256(key_src.encode()).hexdigest()[:16] + "\n")
+        out.write((hashlib.sha256(key_src.encode()).hexdigest()[:16] if rows else "no_candidates") + "\n")
     unresolved = [n for n in wanted if n not in taxid]
     print(f"{len(rows)} species with >= {a.min_support} reads in >= 1 sample; "
           f"{len(unresolved)} not resolved to a taxid ({len(ambiguous)} ambiguous: one label, several taxDB taxids)")

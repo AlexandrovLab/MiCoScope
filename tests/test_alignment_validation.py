@@ -412,8 +412,10 @@ class SpeciesList(unittest.TestCase):
         r = subprocess.run([sys.executable, str(S / "validation_species_list.py"), "--species_table", f"{d}/t.tsv",
                             "--taxdb", f"{d}/taxDB", "--min_support", "1000", "--out", f"{d}/o.tsv",
                             "--key_out", f"{d}/k.txt"], capture_output=True, text=True)
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("nothing to validate", r.stderr)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(Path(f"{d}/k.txt").read_text().strip(), "no_candidates")
+        with open(f"{d}/o.tsv") as fh:
+            self.assertEqual(list(csv.DictReader(fh, delimiter="\t")), [])
 
 
 class CompareLevels(unittest.TestCase):
