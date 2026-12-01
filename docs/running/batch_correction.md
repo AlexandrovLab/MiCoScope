@@ -52,8 +52,9 @@ as a decontamination control is left out by default; add `--downstream_include_c
 only if the design analyses it on purpose. When several sample types remain and sample type is not
 among the covariates, it is added as the protected covariate `sample_type_protected` if every batch
 holds at least two types (`--batch_corr_protect_sample_type`, default `true`), unless a listed
-covariate already separates the types exactly. If a batch holds only one type, or protection is
-turned off, the run continues without it. Either way the choice is recorded on every included sample
+covariate already separates the types exactly. If any batch holds only one type, the default skips
+correction and keeps the selected input count table unchanged. Set `--batch_corr_protect_sample_type false`
+to explicitly proceed without automatic protection. The choice is recorded on every included sample
 in `batch_correction_sample_status.tsv`, in `batch_correction_quality.tsv` (`sample_type_note`) and in
 the cohort report. Keeping tissue type in the model does not prove that biological signals were
 preserved.
@@ -112,8 +113,9 @@ Before results from a run are released or used in a manuscript, a named reviewer
 decision (accept the corrected table, use the uncorrected table, or change the model) and the
 reviewer and date. A flag is a pointer for that review, not a pass or a fail.
 
-Sample type is protected automatically when every batch holds at least two types; a
-single-type batch cannot be protected, and the report says so. To state protection explicitly, add a
+Sample type is protected automatically when every batch holds at least two types. When automatic
+protection is blocked by a single-type batch, the report names the batch and records the skipped correction.
+To state protection explicitly, add a
 sample-type column whose name has no spaces to the metadata and list it in `--batch_corr_covariates`;
 the automatic copy is then not added (the TCGA column `Sample Type_x` cannot be used in a model formula
 as is).
@@ -154,7 +156,8 @@ and stops the run, unless `--batch_corr_allow_uncorrected true`.
 with the input table published as `corrected/UNCORRECTED_by_decision.tsv` (never as `ConQuR_tuned.tsv`):
 `uncorrected_no_batch_effect` when the batch R² before correction is 0 or below;
 `uncorrected_not_evaluable` when that R² cannot be computed; `uncorrected_no_improvement` when no
-candidate with a computable batch R² lowers it. A candidate whose batch R² cannot be computed is never
+candidate with a computable batch R² lowers it; `uncorrected_sample_type_confounded` when automatic
+protection is blocked by a single-type batch in a mixed cohort. A candidate whose batch R² cannot be computed is never
 selected. The status file, `batch_correction_quality.tsv` (`execution_status`,
 `correction_decision_reason`, `absolute_change`) and the parameters file give the reason.
 

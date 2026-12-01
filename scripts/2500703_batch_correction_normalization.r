@@ -880,8 +880,11 @@ cache_file <- file.path(corr_dir, "ConQuR_tuned.tsv")
 param_file <- file.path(corr_dir, "ConQuR_tuned_parameters.txt")
 
 {
-  # Dispatch based on --method argument
-  if (args$method == "vanilla") {
+  # Apply the protection decision before either correction method is called.
+  if (data$sample_type_blocked) {
+    result <- uncorrected_by_decision(otu_raw, NA_real_,
+      list(decision = "uncorrected_sample_type_confounded", reason = data$sample_type_note))
+  } else if (args$method == "vanilla") {
     cat("INFO: Using VANILLA ConQuR method\n")
     result <- run_vanilla_conqur(
       otu_raw, meta, args$batch_column,
@@ -1051,7 +1054,11 @@ if ("UNCORRECTED_by_decision" %in% names(tables))
 cat("\n", strrep("=", 70), "\n")
 cat("PIPELINE COMPLETED\n")
 cat(strrep("=", 70), "\n")
-cat("Corrected data:   ", cache_file, "\n", sep="")
+if (data$sample_type_blocked) {
+  cat("Uncorrected data: ", file.path(corr_dir, "UNCORRECTED_by_decision.tsv"), "\n", sep="")
+} else {
+  cat("Corrected data:   ", cache_file, "\n", sep="")
+}
 cat("Parameters:       ", param_file, "\n", sep="")
 cat("PERMANOVA results:", sum_path, "\n")
 cat("PCoA plots:       ", plot_dir, "\n", sep="")

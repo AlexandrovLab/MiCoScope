@@ -8,7 +8,7 @@ report_stages <- list(
   declared_removal = count_matrix,
   selected_cohort = selected_counts,
   abundance = filtered_counts,
-  prevalence = filtered_counts[evaluated_taxa, , drop = FALSE],
+  prevalence = filtered_counts[biological_taxa, , drop = FALSE],
   final = final_counts
 )
 flow <- do.call(rbind, lapply(names(report_stages), function(stage) {
@@ -70,7 +70,7 @@ for (i in seq_len(nrow(groups))) {
   g <- groups[i, ]
   ids <- selected_samples[selected_batches == g$batch &
     validated_metadata[[args$type_column]] == g$sample_type & validated_roles == g$role]
-  m <- report_stages$prevalence[, ids, drop = FALSE]
+  m <- filtered_counts[evaluated_taxa, ids, drop = FALSE]
   if (nrow(m)) {
     di <- di + 1L
     detection_rows[[di]] <- data.frame(taxon_id = rownames(m), batch = g$batch,
@@ -84,7 +84,8 @@ detection <- if (length(detection_rows)) do.call(rbind, detection_rows) else dat
   samples=integer(), detected_samples=integer(), count_sum=numeric(), eligible=logical())
 write_tsv(detection, file.path(report_dir, "taxon_detection.tsv"))
 
-for (key in c("sample_validation", "batch_eligibility", "contaminants_by_batch", "contaminants_final", "filter_report", "decontaminated")) {
+for (key in c("sample_validation", "batch_eligibility", "contaminants_by_batch", "contaminants_final", "filter_report",
+              "rare_taxa", "decontaminated")) {
   suffix <- if (key == "decontaminated") ".csv" else ".tsv"
   if (!file.copy(output_files[[key]], file.path(report_dir, paste0(key, suffix)))) stopf("Report copy failed: %s", key)
 }
@@ -98,6 +99,7 @@ extra <- c(report_schema = "1", input_source = args$input_source,
   blacklist_matching = "Exact species name after lowercasing and space/underscore normalization; not substring matching",
   sample_blacklist_denominator = "All input samples: per-sample count sum AFTER declared taxon removal, BEFORE abundance/prevalence filtering",
   prevalence_denominator = as.character(length(selected_samples)),
+  biological_prevalence_denominator = as.character(sum(positive_samples)),
   sensitivity_status = "not_assessed", depth_resampling_status = "not_assessed",
   alternative_mode_status = "not_assessed", false_discovery_calibration = "not_assessed",
   report_helper_sha256 = sha256_file(file.path(dirname(script_path), "decontam_report_evidence.R")))

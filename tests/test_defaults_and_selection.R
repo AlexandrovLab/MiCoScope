@@ -157,8 +157,9 @@ test("protection turned off: recorded, covariates unchanged",
 m2 <- file.path(out, "meta_single.tsv"); meta2 <- meta; meta2$type[meta2$batch == "b2" & meta2$type != "Blood Derived Normal"] <- "Primary Tumor"
 write_tsv(meta2, m2)
 p <- cohort("single_type_batch", control_values = "Blood Derived Normal", meta_path = m2)
-test("a batch with one sample type: not added, recorded with the batch, run continues",
-     stopifnot(grepl("not a protected covariate (batch b2 holds one sample type)", p$sample_type_note, fixed = TRUE), identical(p$covariates, "age")))
+test("a batch with one sample type: blocks automatic correction and records the batch",
+     stopifnot(p$sample_type_blocked, grepl("single-type batches: b2", p$sample_type_note, fixed = TRUE),
+               all(p$ledger$reason[p$ledger$status == "included"] == p$sample_type_note), identical(p$covariates, "age")))
 p <- cohort("controls_kept", control_values = "Blood Derived Normal", include_controls = TRUE)
 test("--include_controls keeps controls", stopifnot(nrow(p$meta) == 32L, any(p$meta$type == "Blood Derived Normal")))
 p <- cohort("no_controls_declared")

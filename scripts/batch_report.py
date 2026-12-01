@@ -170,7 +170,7 @@ def summary_line(m, quality, status, settings):
     if conf not in ('NA', None):
         parts.append(f"Review needed: {esc(conf)} (provisional threshold 0.8).")
     note = q.get('sample_type_note', 'NA')
-    if note != 'NA':
+    if note != 'NA' and state != 'uncorrected_sample_type_confounded':
         warn = f' {MIXED_WARNING}' if 'not a protected covariate' in note else ''
         parts.append(f"Note: {esc(note)}; the run continued as configured.{warn}")
     return ' '.join(parts)

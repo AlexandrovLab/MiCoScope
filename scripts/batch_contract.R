@@ -150,9 +150,10 @@ prepare_batch_cohort <- function(data, args, covars) {
   }
   # Mixed sample types without sample type among the covariates. Following a synthetic check in which an
   # unprotected sample type lost much of a known tissue difference, sample type is added as a protected
-  # covariate when every batch holds at least two types; otherwise, or when the run turns protection off,
-  # the run continues as configured. Every case is recorded for the report; the run never stops here.
+  # covariate when every batch holds at least two types. A single-type batch blocks correction by default.
+  # An explicit opt-out continues without adding protection. Record the choice for the report.
   sample_type_note <- NA_character_
+  sample_type_blocked <- FALSE
   if (!is.null(args$type_column) && args$type_column %in% names(meta)) {
     types_now <- trimws(as.character(meta[[args$type_column]]))
     kept_types <- sort(unique(types_now))
@@ -171,8 +172,9 @@ prepare_batch_cohort <- function(data, args, covars) {
       } else if (isTRUE(args$no_protect_sample_type)) {
         sample_type_note <- paste0(mixed, "; sample type is not a protected covariate (protection turned off)")
       } else if (length(single)) {
-        sample_type_note <- paste0(mixed, "; sample type is not a protected covariate (batch ",
-                                   paste(single, collapse = ", "), " holds one sample type)")
+        sample_type_blocked <- TRUE
+        sample_type_note <- paste0(mixed, "; sample type could not be protected (single-type batches: ",
+                                   paste(single, collapse = ", "), "); batch correction skipped")
       } else {
         # A syntactic copy: the TCGA type column is 'Sample Type_x', which a model formula cannot take.
         meta$sample_type_protected <- factor(types_now)
@@ -208,7 +210,8 @@ prepare_batch_cohort <- function(data, args, covars) {
   }
   conf <- confounding_note(meta, args$batch_column, covars)
   if (!is.na(conf)) message("NOTE: ", conf)
-  list(otu = tab, meta = meta, sample_type_note = sample_type_note, covariates = covars, confounding_note = conf,
+  list(otu = tab, meta = meta, sample_type_note = sample_type_note, sample_type_blocked = sample_type_blocked,
+       covariates = covars, confounding_note = conf,
        depth_summary = depth_summary)
 }
 

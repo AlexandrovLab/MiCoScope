@@ -131,8 +131,10 @@ write_batch_records <- function(result, tab, predictors, args) {
               "same_inputs_code_environment_seed_threads; no cross-thread-count guarantee", controls))
   conqur <- if (requireNamespace("ConQuR", quietly = TRUE)) utils::packageDescription("ConQuR") else list()
   field <- function(name) if (is.null(conqur[[name]])) "unavailable" else conqur[[name]]
-  settings <- rbind(settings, data.frame(key = "selection_distance",
-    value = "bray on relative abundance; correction starts only when the baseline batch p < 0.05"))
+  selection_distance <- if (identical(result$decision, "uncorrected_sample_type_confounded"))
+    "not evaluated: sample type could not be protected" else
+    "bray on relative abundance; correction starts only when the baseline batch p < 0.05"
+  settings <- rbind(settings, data.frame(key = "selection_distance", value = selection_distance))
   if (!is.null(args$depth_summary))
     settings <- rbind(settings, data.frame(key = c("depth_by_batch", "depth_covariate"),
       value = c(args$depth_summary, if (isTRUE(args$depth_covariate)) "added (log_depth = log10 total count)" else "not added")))

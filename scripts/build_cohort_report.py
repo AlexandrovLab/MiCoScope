@@ -497,8 +497,8 @@ def render(rows, record, qc_path, validation_report=None, consensus_status=None,
          ("batch_genus_status", "Genus", lambda v: html.escape(str(v or "—")))],
         "Batch correction cohort",
         "Whether each sample entered batch correction at each rank, and why not. "
-        "Decontamination controls are excluded by default. An included sample can carry a note, for example that "
-        "sample types are mixed while sample type is not a protected covariate: the run continues as configured. "
+        "Decontamination controls are excluded by default. An included sample can carry a note explaining why "
+        "correction was skipped or why it proceeded without sample-type protection. "
         "Skipped: no_taxa_in_input means correction, normalization and statistical testing were not run. "
         "Empty unless batch correction was requested.",
     )
