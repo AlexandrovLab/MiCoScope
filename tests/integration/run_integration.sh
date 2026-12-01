@@ -40,8 +40,8 @@ touch "$MARK"
 
 F="$FX/fixtures"
 if [[ "${CMP_IT_SKIP_RUNS:-0}" != 1 ]]; then
-    rm -rf "$F" "$FX/runA" "$FX/runB" "$FX/runC" "$FX/runD" "$FX/runE"
-    mkdir -p "$F" "$FX/runA" "$FX/runB" "$FX/runC" "$FX/runD" "$FX/runE"
+    rm -rf "$F" "$FX/runA" "$FX/runB" "$FX/runC" "$FX/runD" "$FX/runE" "$FX/runF"
+    mkdir -p "$F" "$FX/runA" "$FX/runB" "$FX/runC" "$FX/runD" "$FX/runE" "$FX/runF"
     if ! PATH="$SAMTOOLS_BIN:$MINIMAP2_BIN:$PATH" python3 "$HERE/make_fixtures.py" --outdir "$F" > "$FX/make_fixtures.log" 2>&1; then
         echo "FAIL  fixture generation (see $FX/make_fixtures.log)"
         exit 1
@@ -61,6 +61,41 @@ if [[ "${CMP_IT_SKIP_RUNS:-0}" != 1 ]]; then
         --run_batch_correction false ) > "$FX/runA/nextflow.stdout" 2>&1
     echo $? > "$FX/runA/exit_status"
     echo "INFO  run A exit $(cat "$FX/runA/exit_status")"
+
+    # run F (review T05): run A's host-depleted reads re-entered with --skip_host_depletion true and a
+    # depth floor between the samples' counts. The host-depleted route must count the reads and keep
+    # or exclude each sample exactly as the full route's counts say.
+    echo "INFO  run F (host-depleted entry with a QC floor) ..."
+    if python3 - "$FX/runA/results/MAPPED_READS" "$FX/runF" <<'PY'
+import glob, gzip, json, os, sys
+src, out = sys.argv[1:]
+counts = {}
+for p in sorted(glob.glob(os.path.join(src, "*.host_depleted.fastq.gz"))):
+    with gzip.open(p, "rt") as fh:
+        counts[os.path.basename(p)[:-len(".host_depleted.fastq.gz")]] = sum(1 for _ in fh) // 4
+levels = sorted({n for n in counts.values() if n > 0})
+if len(levels) < 2:
+    sys.exit(1)
+floor = levels[1]               # the smallest non-empty sample falls below, the others do not
+with open(os.path.join(out, "samplesheet.csv"), "w") as fh:
+    fh.write("patient,fastq_1\n")
+    for s in sorted(counts):
+        fh.write(f"{s},{os.path.join(src, s + '.host_depleted.fastq.gz')}\n")
+json.dump({"floor": floor, "counts": counts}, open(os.path.join(out, "expected.json"), "w"))
+print(floor)
+PY
+    then
+        FLOOR=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['floor'])" "$FX/runF/expected.json")
+        ( cd "$FX/runF" && "$NEXTFLOW" run "$REPO/main.nf" -c "$HERE/integration.config" -ansi-log false \
+            --skip_host_depletion true --sample "$FX/runF/samplesheet.csv" --outdir "$FX/runF/results" \
+            --kraken_db "$F/db/kraken" --metaphlan_db "$F/db/metaphlan" --taxonomic_rank species \
+            --min_reads_after_depletion "$FLOOR" --qc_floor_action exclude --run_decontam false \
+            --run_batch_correction false ) > "$FX/runF/nextflow.stdout" 2>&1
+        echo $? > "$FX/runF/exit_status"
+        echo "INFO  run F exit $(cat "$FX/runF/exit_status") (floor $FLOOR)"
+    else
+        echo "INFO  run F skipped: run A produced fewer than two non-empty host-depleted samples"
+    fi
 
     BC=on
     echo "INFO  run B (--start_from decontam, batch correction $BC) ..."
@@ -109,5 +144,5 @@ if [[ "${CMP_IT_SKIP_RUNS:-0}" != 1 ]]; then
 fi
 
 python3 "$HERE/check_outputs.py" --fixtures "$F" --run-a "$FX/runA" --run-b "$FX/runB" \
-    --run-c "$FX/runC" --run-d "$FX/runD" --run-e "$FX/runE" \
+    --run-c "$FX/runC" --run-d "$FX/runD" --run-e "$FX/runE" --run-f "$FX/runF" \
     --batch-correction "$(cat "$FX/runB/batch_correction" 2>/dev/null || echo off)"

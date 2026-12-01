@@ -82,3 +82,28 @@ process mapReads {
     } > "${sampleID}.depletion_counts.tsv"
     """
 }
+
+// Host-depleted entry route (--skip_host_depletion true): count the supplied reads strictly so the
+// same QC floor (--min_reads_after_depletion, --qc_floor_action) applies as after mapReads (review
+// T05). Same <sample>.depletion_counts.tsv layout, host_depleted row only; upstream counts stay unknown.
+process countHostDepleted {
+    label 'per_sample'   // --sample_failure_strategy
+    label 'process_low'
+    tag "$sampleID"
+    conda "${params.consensus_taxa_env}"
+
+    input:
+    tuple val(sampleID), path(reads_fastq)
+    val deps
+
+    output:
+    path("${sampleID}.depletion_counts.tsv"), emit: counts
+
+    script:
+    """
+    set -euo pipefail
+    ${ToolVersions.record(task, params, 'python3:python')}
+    python3 "${params.scripts}/count_fastq.py" --fastq "${reads_fastq}" --sample "${sampleID}" \\
+        --output "${sampleID}.depletion_counts.tsv"
+    """
+}

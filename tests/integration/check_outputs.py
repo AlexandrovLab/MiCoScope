@@ -312,6 +312,30 @@ def run_d(fx, run):
     check("D: no task ran", not (run / "pipeline_info/trace.txt").exists() or len(read_tsv(run / "pipeline_info/trace.txt")) == 0)
 
 
+def run_f(fx, run):
+    """Review T05: the host-depleted entry counts its reads and applies the same QC floor."""
+    exp_path = run / "expected.json"
+    if not exp_path.exists():
+        check("F: run F prepared from run A's host-depleted reads", False, "no expected.json")
+        return
+    exp = json.loads(exp_path.read_text())
+    floor, counts = exp["floor"], exp["counts"]
+    check("F: exit status 0", exit_status(run) == 0, f"exit={exit_status(run)}")
+    qc = run / "results/QC_SUMMARY/cmp.qc.summary.tsv"
+    by = {r["sample"]: r for r in read_tsv(qc)} if qc.exists() else {}
+    check(f"F: QC summary lists all {len(counts)} supplied samples", set(by) == set(counts), f"{len(by)} rows")
+    for s, n in sorted(counts.items()):
+        row = by.get(s, {})
+        check(f"F: {s} reads_host_depleted counted ({n})", row.get("reads_host_depleted") == str(n),
+              f"got {row.get('reads_host_depleted')}")
+        below = n < floor
+        report = (run / f"results/BRACKEN/{s}.krakenuniq.report.txt").exists()
+        check(f"F: {s} {'excluded below' if below else 'kept at/above'} the floor ({n} vs {floor})",
+              report != below, f"classified={report}")
+        want = "below_min_reads_after_depletion" if below else "pass"
+        check(f"F: {s} qc_floor == {want}", row.get("qc_floor") == want, f"got {row.get('qc_floor')}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--fixtures", required=True)
@@ -321,6 +345,7 @@ def main():
     ap.add_argument("--run-c", default=None)
     ap.add_argument("--run-d", default=None)
     ap.add_argument("--run-e", default=None)
+    ap.add_argument("--run-f", default=None)
     args = ap.parse_args()
     expected = json.loads((Path(args.fixtures) / "expected.json").read_text())
     run_a(Path(args.fixtures), Path(args.run_a), expected)
@@ -331,6 +356,8 @@ def main():
         run_d(Path(args.fixtures), Path(args.run_d))
     if args.run_e:
         run_e(Path(args.fixtures), Path(args.run_e), args.batch_correction)
+    if args.run_f:
+        run_f(Path(args.fixtures), Path(args.run_f))
     failed = results.count(False)
     print(f"SUMMARY  {len(results) - failed} passed, {failed} failed, {len(results)} assertions")
     raise SystemExit(min(failed, 255))

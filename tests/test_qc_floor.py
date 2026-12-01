@@ -159,6 +159,36 @@ class QcSummaryTerminalState(unittest.TestCase):
         self.assertEqual(rows["thin"]["sample_status"], "not_assessable")
         self.assertEqual(rows["zero_fastp"]["terminal_state"], "excluded_zero_reads_after_fastp")
 
+    def test_host_depleted_entry_is_judged_like_the_full_route(self):
+        """Review T05: 0, 999, 1000 and 1001 reads at a floor of 1000 get the same verdict whether the
+        count came from mapReads (full route) or countHostDepleted (host-depleted entry: only the
+        host_depleted row, no fastp, no upstream counts)."""
+        n_values = (0, 999, 1000, 1001)
+
+        def full(d):
+            for n in n_values:
+                sample_inputs(d, f"s{n}", 5000, depleted=n, fastp=5000)
+
+        def entry(d):
+            for n in n_values:
+                (d / f"s{n}.depletion_counts.tsv").write_text(
+                    f"sample\tstage\treads\ns{n}\thost_depleted\t{n}\n")
+
+        rows_full = self.build(full, min_after=1000)
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            entry(d)
+            names = [f"s{n}" for n in n_values]
+            (d / "sample_input_types.tsv").write_text("".join(f"{s}\thost_depleted\n" for s in names))
+            (d / "expected_samples.txt").write_text("\n".join(names) + "\n")
+            rows_entry = {r["sample"]: r for r in QC.build(d, 100000, ["classification"], 1000)}
+        for n in n_values:
+            want = "below_min_reads_after_depletion" if n < 1000 else "pass"
+            self.assertEqual(rows_full[f"s{n}"]["qc_floor"], want, f"full route, {n} reads")
+            self.assertEqual(rows_entry[f"s{n}"]["qc_floor"], want, f"host-depleted entry, {n} reads")
+            self.assertEqual(rows_entry[f"s{n}"]["reads_host_depleted"], str(n))
+            self.assertEqual(rows_entry[f"s{n}"]["reads_after_hg38"], "NA", "no upstream count invented")
+
     def test_fastq_input_is_judged_on_depth_only(self):
         def make(d):
             (d / "fq.fastp.json").write_text(json.dumps({"summary": {
@@ -221,6 +251,12 @@ class Reporting(unittest.TestCase):
         self.assertNotIn("Not assessable", CR.stat_tiles(rows[:1]))
 
 
+def depth_floor_function():
+    """The depthFloor definition from main.nf, verbatim."""
+    start = MAIN.index("def depthFloor(")
+    return MAIN[start:MAIN.index("\n}\n", start) + 3]
+
+
 class Wiring(unittest.TestCase):
     LIB = (ROOT / "lib" / "QcFloor.groovy").read_text()
 
@@ -241,9 +277,12 @@ class Wiring(unittest.TestCase):
         self.assertIn(".mix(EXTRACTED_READS.map", MAIN)
 
     def test_depth_gate_only_when_on(self):
-        self.assertIn("if (minReadsAfterDepletion > 0) {", MAIN)
-        self.assertIn("MAPPED_READS_MULTI.PAN.set { CLASSIFICATION_READS }", MAIN)
-        self.assertIn("keep: QcFloor.keepDepleted(n, minReadsAfterDepletion, qcFloorAction)", MAIN)
+        # One function, depthFloor, used by the full route and the host-depleted entry (review T05).
+        fn = depth_floor_function()
+        self.assertIn("if (min <= 0) return reads", fn)
+        self.assertIn("keep: QcFloor.keepDepleted(n, min, action)", fn)
+        self.assertIn("depthFloor(MAPPED_READS_MULTI.PAN, mapReads.out.counts, minReadsAfterDepletion, qcFloorAction)", MAIN)
+        self.assertIn("depthFloor(DEPLETED_INPUT, countHostDepleted.out.counts, minReadsAfterDepletion, qcFloorAction)", MAIN)
         qc = (ROOT / "Modules" / "qc_summary.nf").read_text()
         self.assertIn('--min-reads-after-depletion "${params.min_reads_after_depletion}"', qc)
 
@@ -252,7 +291,7 @@ class Wiring(unittest.TestCase):
         """The exact channel code from main.nf, with lib/QcFloor.groovy, on toy channels."""
         ext = MAIN.split("            extractReads.out.reads.join(extractReads.out.floor)", 1)[1]
         ext = "extractReads.out.reads.join(extractReads.out.floor)" + ext.split("            qcParts <<", 1)[0]
-        dep = MAIN.split("            if (minReadsAfterDepletion > 0) {", 1)[1].split("            } else {", 1)[0]
+        fn = depth_floor_function()
         for action, expect_ext, expect_dep in (("exclude", "[ok]", "[deep]"), ("flag", "[filt, ok]", "[deep, thin]")):
             with self.subTest(action=action), tempfile.TemporaryDirectory() as tmp:
                 tmp = Path(tmp)
@@ -260,7 +299,9 @@ class Wiring(unittest.TestCase):
                 shutil.copy(ROOT / "lib" / "QcFloor.groovy", tmp / "lib")
                 (tmp / "deep.tsv").write_text("sample\tstage\treads\ndeep\thost_depleted\t500\n")
                 (tmp / "thin.tsv").write_text("sample\tstage\treads\nthin\tinput\t90\nthin\thost_depleted\t5\n")
+                (tmp / "thin_entry.tsv").write_text("sample\tstage\treads\nthin\thost_depleted\t5\n")
                 (tmp / "t.nf").write_text(
+                    fn + "\n"
                     "workflow {\n"
                     f"    def qcFloorAction = '{action}'\n"
                     "    def minReadsAfterDepletion = 100L\n"
@@ -271,8 +312,12 @@ class Wiring(unittest.TestCase):
                     "    EXTRACTED_READS.map { it[0] }.toSortedList().view { \"EXTRACTED ${it}\" }\n"
                     "    def MAPPED_READS_MULTI = [PAN: Channel.of(tuple('deep', 'd'), tuple('thin', 't'))]\n"
                     "    def mapReads = [out: [counts: Channel.of(file(\"${launchDir}/deep.tsv\"), file(\"${launchDir}/thin.tsv\"))]]\n"
-                    f"    {dep}\n"
+                    "    depthFloor(MAPPED_READS_MULTI.PAN, mapReads.out.counts, minReadsAfterDepletion, qcFloorAction).set { CLASSIFICATION_READS }\n"
                     "    CLASSIFICATION_READS.map { it[0] }.toSortedList().view { \"CLASSIFIED ${it}\" }\n"
+                    # the host-depleted entry: counts with only the host_depleted row (countHostDepleted)
+                    "    def DEPLETED_INPUT = Channel.of(tuple('deep', 'd'), tuple('thin', 't'))\n"
+                    "    def countHostDepleted = [out: [counts: Channel.of(file(\"${launchDir}/deep.tsv\"), file(\"${launchDir}/thin_entry.tsv\"))]]\n"
+                    "    depthFloor(DEPLETED_INPUT, countHostDepleted.out.counts, minReadsAfterDepletion, qcFloorAction).map { it[0] }.toSortedList().view { \"ENTRY ${it}\" }\n"
                     "}\n")
                 env = {k: v for k, v in os.environ.items() if k != "LD_LIBRARY_PATH"}
                 r = subprocess.run(["nextflow", "-q", "run", "t.nf"], cwd=tmp, env=env,
@@ -280,9 +325,12 @@ class Wiring(unittest.TestCase):
                 self.assertEqual(r.returncode, 0, r.stdout[-3000:] + r.stderr[-3000:])
                 self.assertIn(f"EXTRACTED {expect_ext}", r.stdout)
                 self.assertIn(f"CLASSIFIED {expect_dep}", r.stdout)
+                self.assertIn(f"ENTRY {expect_dep}", r.stdout, "both routes must agree (T05)")
                 if action == "exclude":
                     self.assertIn("Sample filt NOT ASSESSABLE (unmapped_filtered_upstream)", r.stdout + r.stderr)
-                    self.assertIn("Sample thin NOT ASSESSABLE (5 reads after host depletion)", r.stdout + r.stderr)
+                    # depthFloor warns through Nextflow's own logger (a function, not the toy `log`)
+                    nflog = (tmp / ".nextflow.log").read_text() if (tmp / ".nextflow.log").exists() else ""
+                    self.assertIn("Sample thin NOT ASSESSABLE (5 reads after host depletion)", r.stdout + r.stderr + nflog)
 
     def test_groovy_escapes_in_the_floor_awk(self):
         self.assertIn("awk -F '\\\\t' 'NR == 1", MODULE)

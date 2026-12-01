@@ -309,7 +309,7 @@ include { filterReads } from './Modules/filter_reads.nf'
 include { multiqc } from './Modules/multiqc.nf'
 include { qcSummary } from './Modules/qc_summary.nf'
 include { cohortReport } from './Modules/cohort_report.nf'
-include { mapReads } from './Modules/map_reads.nf'
+include { mapReads; countHostDepleted } from './Modules/map_reads.nf'
 include { lowAsSurvival } from './Modules/low_as_survival.nf'
 // Taxonomic classification modules
 include { Bracken } from './Modules/Bracken.nf'
@@ -417,6 +417,21 @@ def humannDbGuard(boolean skip) {
         return true
     }
     return skip
+}
+
+// The QC floor on depth (--min_reads_after_depletion, --qc_floor_action), the same for the full
+// route (counts from mapReads) and the host-depleted entry (counts from countHostDepleted), so a
+// sample is kept or excluded identically whichever way it enters (review T05). `counts` emits
+// <sample>.depletion_counts.tsv files. Outside the workflow block: v1-parser 65,535-char limit.
+def depthFloor(reads, counts, long min, String action) {
+    if (min <= 0) return reads
+    def floored = reads.join(counts.map { QcFloor.depleted(it) })
+        .branch { id, r, n ->
+            keep: QcFloor.keepDepleted(n, min, action)
+            below: true
+        }
+    floored.below.subscribe { id, r, n -> log.warn "Sample ${id} NOT ASSESSABLE (${n} reads after host depletion): excluded; not a microbial negative" }
+    return floored.keep.map { id, r, n -> tuple(id, r) }
 }
 
 // ============================================================================
@@ -1018,18 +1033,8 @@ workflow {
             FASTQCHG38(MAPPED_READS_MULTI.Hg38)
             FASTQCT2T(MAPPED_READS_MULTI.T2T)
             FASTQCPANGENOME(MAPPED_READS_MULTI.PAN)
-            if (minReadsAfterDepletion > 0) {   // QC floor on depth: below it -> not assessable
-                MAPPED_READS_MULTI.PAN.join(mapReads.out.counts.map { QcFloor.depleted(it) })
-                    .branch { id, reads, n ->
-                        keep: QcFloor.keepDepleted(n, minReadsAfterDepletion, qcFloorAction)
-                        below: true
-                    }
-                    .set { DEPLETED_BY_FLOOR }
-                DEPLETED_BY_FLOOR.below.subscribe { id, reads, n -> log.warn "Sample ${id} NOT ASSESSABLE (${n} reads after host depletion): excluded; not a microbial negative" }
-                DEPLETED_BY_FLOOR.keep.map { id, reads, n -> tuple(id, reads) }.set { CLASSIFICATION_READS }
-            } else {
-                MAPPED_READS_MULTI.PAN.set { CLASSIFICATION_READS }
-            }
+            // QC floor on depth: below it -> not assessable (depthFloor, shared with the host-depleted entry)
+            depthFloor(MAPPED_READS_MULTI.PAN, mapReads.out.counts, minReadsAfterDepletion, qcFloorAction).set { CLASSIFICATION_READS }
             LOW_AS_DEPLETED = extractReads.out.low_as_ids.join(MAPPED_READS_MULTI.PAN)
 
             // Cohort QC report. fastp's per-sample JSON carries reads in/out, duplication
@@ -1075,9 +1080,13 @@ workflow {
                     rows
                 }
                 .flatMap()
-                .set { CLASSIFICATION_READS }
-            qcParts << CLASSIFICATION_READS.map { it[0] }.collectFile(name: 'expected_samples.txt', newLine: true, sort: true)
-            qcParts << CLASSIFICATION_READS.map { "${it[0]}\thost_depleted" }.collectFile(name: 'sample_input_types.tsv', newLine: true, sort: true)
+                .set { DEPLETED_INPUT }
+            // Counted and floored exactly like the full route (T05); no upstream count is invented.
+            countHostDepleted(DEPLETED_INPUT, depsOf(["${params.scripts}/count_fastq.py"]))
+            qcParts << countHostDepleted.out.counts
+            depthFloor(DEPLETED_INPUT, countHostDepleted.out.counts, minReadsAfterDepletion, qcFloorAction).set { CLASSIFICATION_READS }
+            qcParts << DEPLETED_INPUT.map { it[0] }.collectFile(name: 'expected_samples.txt', newLine: true, sort: true)
+            qcParts << DEPLETED_INPUT.map { "${it[0]}\thost_depleted" }.collectFile(name: 'sample_input_types.tsv', newLine: true, sort: true)
             log.info "Using host-depleted FASTQ inputs without filtering or host mapping"
         } else {
             log.info "Skipping host depletion step"

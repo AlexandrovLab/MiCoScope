@@ -2,6 +2,13 @@
 
 Not yet released; these are the changes since the last tagged state of `main`.
 
+- **Samples that enter already host-depleted get the same read-count floor (review T05).** With
+  `--skip_host_depletion true` the supplied FASTQs went straight to classification, uncounted, so a
+  sample the full route would exclude under `--min_reads_after_depletion` was profiled instead. A new
+  task, `countHostDepleted`, counts each FASTQ strictly (complete 4-line records; a truncated or
+  malformed file stops the task) and the same floor function now serves both routes. Upstream counts
+  are not invented: they stay NA in the QC summary. Results change only for that route with a floor set.
+
 - **Every task runs under `bash -euo pipefail` (review T06).** Nextflow's default (`bash -ue`) stops
   on a failing command but not on a failure inside a pipe, and ten processes did not set pipefail
   themselves. `nextflow.config` now sets the shell for all of them; the places where a nonzero exit
