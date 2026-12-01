@@ -2,6 +2,12 @@
 
 Not yet released; these are the changes since the last tagged state of `main`.
 
+- **Rebuilding a validation reference from its manifest now checks the human genome too (review
+  T08).** `--from_manifest` verified every microbial genome's md5 but skipped the human T2T record,
+  so a replaced T2T file went unnoticed. The manifest must hold exactly one human record, with the
+  accession and source this build uses, and the cached T2T must match its md5, or the rebuild stops
+  naming GCF_009914755.1.
+
 - **Samples that enter already host-depleted get the same read-count floor (review T05).** With
   `--skip_host_depletion true` the supplied FASTQs went straight to classification, uncounted, so a
   sample the full route would exclude under `--min_reads_after_depletion` was profiled instead. A new

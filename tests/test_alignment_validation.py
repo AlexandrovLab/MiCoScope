@@ -531,6 +531,29 @@ class ManifestRebuild(unittest.TestCase):
         self.assertIn("could not be downloaded", r.stderr)
         self.assertIn("GCF_B1.1", r.stderr)
 
+    def test_changed_human_reference_stops_the_rebuild(self):
+        """Review T08: the cached T2T is replaced by another valid gzip, microbial genomes untouched."""
+        import gzip as gz
+        manifest = self.build_once()
+        with gz.open(self.cache / "T2T-CHM13v2.0.fna.gz", "wt") as fh:
+            fh.write(">chrT\n" + "C" * 500 + "\n")
+        r = self.run_build("out6", "--from_manifest", str(manifest))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("GCF_009914755.1", r.stderr)
+        self.assertIn("md5", r.stderr)
+
+    def test_manifest_without_exactly_one_human_record_stops(self):
+        manifest = self.build_once()
+        lines = manifest.read_text().splitlines(keepends=True)
+        human = [l for l in lines if "\t9606\t" in l]
+        self.assertEqual(len(human), 1)
+        for name, body in (("none", [l for l in lines if l not in human]), ("two", lines + human)):
+            bad = self.d / f"manifest_{name}.tsv"
+            bad.write_text("".join(body))
+            r = self.run_build(f"out_{name}", "--from_manifest", str(bad))
+            self.assertNotEqual(r.returncode, 0, name)
+            self.assertIn("human (taxid 9606) records", r.stderr)
+
     def test_species_and_manifest_are_exclusive(self):
         manifest = self.build_once()
         r = self.run_build("out5", "--species", str(self.d / "species.tsv"),

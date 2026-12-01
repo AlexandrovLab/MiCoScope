@@ -228,9 +228,20 @@ def main(argv=None):
 
     if a.from_manifest:
         with open(a.from_manifest) as fh:
-            recorded = [r for r in csv.DictReader(fh, delimiter="\t") if r["taxid"] != "9606"]
+            all_rows = list(csv.DictReader(fh, delimiter="\t"))
+        recorded = [r for r in all_rows if r["taxid"] != "9606"]
         if not recorded:
             sys.exit(f"ERROR: no genome rows in {a.from_manifest}")
+        # The human record is part of the reference too (review T08): exactly one, the same accession
+        # and source as this build uses, and its checksum is verified below like every genome's.
+        human = [r for r in all_rows if r["taxid"] == "9606"]
+        if len(human) != 1:
+            sys.exit(f"ERROR: {a.from_manifest} has {len(human)} human (taxid 9606) records; expected exactly one")
+        human = human[0]
+        if human["accession"] != "GCF_009914755.1" or human["url"] != T2T_URL:
+            sys.exit(f"ERROR: the manifest's human reference is {human['accession']} from {human['url']}; "
+                     f"this build uses GCF_009914755.1 from {T2T_URL}, so the recorded reference "
+                     "cannot be rebuilt")
         # The plan IS the record: filed labels (curation re-derives the final ones), original URLs,
         # manifest order (= emission order, so the rebuilt FASTA is byte-identical).
         plan, missing, species = [], [], []
@@ -283,6 +294,9 @@ def main(argv=None):
     t2t = os.path.join(a.cache_dir, "T2T-CHM13v2.0.fna.gz")
     if not os.path.exists(t2t) and not fetch(T2T_URL, t2t):
         sys.exit("ERROR: could not download the human T2T reference")
+    if a.from_manifest and md5(t2t) != human["md5"]:
+        sys.exit(f"ERROR: the cached human reference GCF_009914755.1 ({t2t}) does not match the manifest "
+                 f"md5 {human['md5']}; the recorded reference cannot be rebuilt from it")
 
     tmp = tempfile.mkdtemp(prefix="valref_")
     if a.from_manifest:
