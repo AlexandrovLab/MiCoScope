@@ -21,6 +21,14 @@ Each directory can be moved on its own with the matching parameter: `--unmapped_
 `--consensus_taxa_dir`, `--humann3_dir`, `--decontam_dir`, `--batch_corr_dir`, `--validation_dir`,
 `--multiqc_dir` and `--qc_summary_dir`. Each defaults to its name under `--outdir`.
 
+Use a fresh output directory when you start a new run or change the run parameters or
+sample sheet. You can keep using `-resume` to reuse compatible tasks from the same work
+directory. A resume with the same session, parameters and inputs can publish into its
+existing output directory. MiCoScope archives the previous recorded files under
+`.micoscope-publication/quarantine/` before republishing the current results and writes
+an inventory in `.micoscope-publication/manifest.json`. If the stage directories contain
+files without a matching record, use a fresh output directory to preserve them.
+
 Run records are written **outside** the repository, under the launch directory, so
 concurrent runs do not overwrite each other's measurements:
 
