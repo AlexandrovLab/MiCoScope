@@ -54,6 +54,14 @@ process humann3 {
         --input-format fastq \\
         ${profile_arg}
 
+    # HUMAnN must have written all three tables with a header row; a non-zero exit already failed
+    # the task (bash -euo pipefail, review T06), this also catches a zero exit with missing or
+    # empty outputs.
+    for f in "\$out1" "\$out2" "\$out3"; do
+        first=""; [[ -s "\$f" ]] && IFS= read -r first < "\$f" || true
+        [[ \$first == "#"* ]] || { echo "ERROR: HUMAnN output \$f missing or without a header" >&2; exit 1; }
+    done
+
     # Clean up temp directory
     rm -rf ${SAMPLE_NAME}_humann_temp
     """

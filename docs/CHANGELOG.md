@@ -2,6 +2,12 @@
 
 Not yet released; these are the changes since the last tagged state of `main`.
 
+- **Every task runs under `bash -euo pipefail` (review T06).** Nextflow's default (`bash -ue`) stops
+  on a failing command but not on a failure inside a pipe, and ten processes did not set pipefail
+  themselves. `nextflow.config` now sets the shell for all of them; the places where a nonzero exit
+  is legitimate (Bracken's no-call path, `grep -c ... || true`) keep their local handling. HUMAnN
+  also checks that its three tables exist and start with a header before the task can succeed.
+
 - **The Bracken table merge rejects duplicated taxa instead of overwriting them (review T10).**
   `scripts/combine_mpa.py` (from KrakenTools) kept only the last count when a taxon appeared twice
   in one report and could print a taxon twice when a file's hierarchy was incomplete. Each input is
