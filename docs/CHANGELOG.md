@@ -2,6 +2,10 @@
 
 Not yet released; these are the changes since the last tagged state of `main`.
 
+- **Bowtie2 2.5.5 in every environment (review D07).** The HUMAnN environment moves from 2.5.4 to
+  2.5.5, the version the MetaPhlAn environments already use. Its lockfile was re-solved; HUMAnN 3.9,
+  MetaPhlAn 4.1.1, DIAMOND 2.1.12 and samtools/HTSlib 1.25 are unchanged.
+
 - **Each launch keeps its own execution records (review T04).** `trace.txt`, `report.html`,
   `timeline.html`, the DAG, `RUN_REPORT.txt` and the provenance record went to fixed names under
   `pipeline_info/`, so two runs launched from one directory overwrote each other and a finaliser

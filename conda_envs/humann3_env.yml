@@ -11,7 +11,7 @@ dependencies:
   - python=3.12
   - humann=3.9
   - metaphlan=4.1.1
-  - bowtie2=2.5.4
+  - bowtie2=2.5.5
   - diamond=2.1.12
   - samtools=1.25
   - htslib=1.25
