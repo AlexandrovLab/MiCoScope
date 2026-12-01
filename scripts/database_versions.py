@@ -121,22 +121,33 @@ def listing_sha256(entries) -> str:
     return hashlib.sha256(text.encode("utf-8", "surrogateescape")).hexdigest()
 
 
-def mmi_dictionary_sha256(path: Path) -> str:
-    """sha256 of a minimap2 .mmi's header + sequence dictionary (pksProfiler describe_minimap2_index)."""
+def read_mmi_dictionary(path: Path) -> tuple[list[tuple[bytes, int]], str, int]:
+    """Read the first index part's sequence dictionary, its header digest, and its end offset."""
     with path.open("rb") as handle:
         if handle.read(4) != b"MMI\x02":
             raise ValueError(f"{path.name}: not a minimap2 index")
-        _w, _k, _b, n_seq, _flag = struct.unpack("<5I", handle.read(20))
+        header = handle.read(20)
+        if len(header) != 20:
+            raise ValueError(f"{path.name}: truncated index header")
+        _w, _k, _b, n_seq, _flag = struct.unpack("<5I", header)
+        digest = hashlib.sha256(b"MMI\x02" + header)
+        sequences = []
         for _ in range(n_seq):
             raw = handle.read(1)
             if not raw:
                 raise ValueError(f"{path.name}: truncated sequence dictionary")
-            handle.read(raw[0])
-            if len(handle.read(4)) != 4:
+            name = handle.read(raw[0])
+            length = handle.read(4)
+            if len(name) != raw[0] or len(length) != 4:
                 raise ValueError(f"{path.name}: truncated sequence dictionary")
-        size = handle.tell()
-    with path.open("rb") as handle:
-        return hashlib.sha256(handle.read(size)).hexdigest()
+            digest.update(raw + name + length)
+            sequences.append((name, int.from_bytes(length, "little")))
+        return sequences, digest.hexdigest(), handle.tell()
+
+
+def mmi_dictionary_sha256(path: Path) -> str:
+    """sha256 of a minimap2 .mmi's header + sequence dictionary (pksProfiler describe_minimap2_index)."""
+    return read_mmi_dictionary(path)[1]
 
 
 def key_fingerprint(path: Path, kind: str, method: str, globs: str, files) -> str:

@@ -12,6 +12,6 @@ echo "conda env activated"
 cd "${CMP_OUT_DIR:?set CMP_OUT_DIR to the directory that holds (or will hold) ref/}"
 echo "cd ref dir"
 
-bash ../scripts/download_references.sh
+bash ../scripts/download_references.sh "$@" || exit $?
 
 echo "DONE"

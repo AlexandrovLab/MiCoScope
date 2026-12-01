@@ -14,7 +14,7 @@ Outputs:
   ref_key.txt              a hash of everything that determines the reference, used as its
                            cache key (sorted taxids + build settings)
 """
-import argparse, hashlib, os, sys
+import argparse, hashlib, json, os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from validation_common import label_of, read_species_table, spaced, species_from_clade
@@ -70,7 +70,8 @@ def main(argv=None):
             # species column in taxDB/RefSeq spelling (spaces), for the name fallback in the build
             out.write(f"{label_of(name)}\t{canonical.get(name, spaced(name))}\t{taxid.get(name, 'NA')}\t{mx:g}\t{n_ok}\n")
 
-    key_src = ",".join(sorted(taxid.get(n, "NA:" + n) for n in wanted)) + "|" + a.key_settings
+    mapping = [(label_of(name), canonical.get(name, spaced(name)), taxid.get(name, "NA")) for name, _ in rows]
+    key_src = json.dumps([mapping, a.key_settings], ensure_ascii=False, separators=(",", ":"))
     with open(a.key_out, "w") as out:
         out.write((hashlib.sha256(key_src.encode()).hexdigest()[:16] if rows else "no_candidates") + "\n")
     unresolved = [n for n in wanted if n not in taxid]

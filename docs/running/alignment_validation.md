@@ -130,7 +130,14 @@ list), `validation_stats.all.tsv` (every statistic per sample x species), `valid
 decontamination), `validation_mask_report.tsv` (per species: samples validated, failed and insufficient,
 and reads removed; also shown in the cohort report), `decontam_species_vs_genus.tsv`, and `per_sample/` with each batch's statistics. The
 reference itself, with `validation_reference_manifest.tsv` and `missing_species.tsv`, is in the
-cache folder. If no species reaches the minimum support, reference building and alignment
+cache folder. Before alignment, the pipeline checks that the genome manifest, contig labels and
+index dictionary agree. Automatic cache hits require `validation_reference_receipt.json` with
+the expected build key, metadata checksums, index size and dictionary checksum. Keep older
+references and use `--validation_ref` to select one explicitly. If it predates the receipt, the
+pipeline checks its manifests and dictionary and records that the build receipt is unavailable.
+The check reads the index dictionary and size. A full payload checksum is a separate integrity check.
+
+If no species reaches the minimum support, reference building and alignment
 are skipped. The species counts and sample columns are preserved, and the published
 `alignment_validation_status.tsv` and cohort report record the reason.
 

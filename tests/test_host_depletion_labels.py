@@ -64,11 +64,13 @@ class Labels(unittest.TestCase):
         download or concatenation stops the script instead of silently indexing T2T alone."""
         script = (ROOT / "scripts" / "download_references.sh").read_text()
         code = "\n".join(l for l in script.splitlines() if not l.lstrip().startswith("#"))
+        self.assertIn("set -euo pipefail", code)
         self.assertRegex(code, r"(wget|curl)[^\n]*NC_001422")
-        self.assertRegex(code, r"\[ -s ref/NC_001422\.fna \] \|\| \{[^}]*exit 1")
-        self.assertIn("ref/NC_001422.fna > ref/human-T2T-phiX.fna", code)
+        self.assertIn("NC_001422.fna | sha256sum -c -", code)
+        self.assertIn("check_fasta NC_001422.fna 1 5386 NC_001422.1", code)
+        self.assertIn('cat "$t2t" NC_001422.fna > human-T2T-phiX.fna', code)
         index = (ROOT / "scripts" / "create_minimap2_indexes.sh").read_text()
-        self.assertIn("-d ref/human-T2T-phiX-db.mmi ref/human-T2T-phiX.fna", index)
+        self.assertIn('build_index ref/human-T2T-phiX.fna "$stage/human-T2T-phiX-db.mmi"', index)
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ echo "conda env activated"
 cd "${CMP_OUT_DIR:?set CMP_OUT_DIR to the directory that holds (or will hold) ref/}"
 echo "cd out dir"
 
-bash ../scripts/create_minimap2_indexes.sh
+bash ../scripts/create_minimap2_indexes.sh || exit $?
 
 echo "DONE"
 

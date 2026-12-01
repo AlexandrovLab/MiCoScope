@@ -1,25 +1,68 @@
-#!/bin/bash
+#!/usr/bin/env bash
+set -euo pipefail
 
 #script copied from https://github.com/cguccione/human_host_filtration/
 # Feb 6th, 2025 
 
-echo "Downloading files"
-wget -q -P ref/ https://ftp.ncbi.nlm.nih.gov/genomes/all/GCA/009/914/755/GCA_009914755.4_T2T-CHM13v2.0/GCA_009914755.4_T2T-CHM13v2.0_genomic.fna.gz
-echo "downloaded file1"
-wget -q -P ref/ https://ftp.ncbi.nlm.nih.gov/refseq/H_sapiens/annotation/GRCh38_latest/refseq_identifiers/GRCh38_latest_genomic.fna.gz
-echo "downloaded file2"
+if [[ $# -gt 1 || ( $# -eq 1 && $1 != --host-only ) ]]; then
+    printf 'Usage: %s [--host-only]\n' "$0" >&2
+    exit 2
+fi
 
-gunzip -q ref/GCA_009914755.4_T2T-CHM13v2.0_genomic.fna.gz
-gunzip -q ref/GRCh38_latest_genomic.fna.gz
+check_fasta() {
+    local fasta=$1 expected_count=$2 expected_bases=$3 expected_id=${4:-}
+    LC_ALL=C awk -v count="$expected_count" -v bases="$expected_bases" -v id="$expected_id" '
+        /^>/ {
+            name = substr($1, 2)
+            if (!name || seen[name]++ || (n && !length_last) || (id && name != id)) bad = 1
+            n++; length_last = 0; next
+        }
+        NF {
+            if (!n || NF != 1 || $0 !~ /^[ACGTRYSWKMBDHVNacgtryswkmbdhvn]+$/) bad = 1
+            length_last += length($0); total += length($0)
+        }
+        END {
+            if (bad || !length_last || n != count || total != bases) {
+                printf "ERROR: %s: got %d sequences / %.0f bases, expected %d / %.0f\n",
+                    FILENAME, n, total, count, bases > "/dev/stderr"
+                exit 1
+            }
+        }' "$fasta"
+}
 
-echo 'decompressed files'
-# phiX174 (NC_001422.1, 5,386 bp), Illumina's sequencing spike-in, goes into the T2T index so host
-# depletion removes it. Until 2026-11-24 nothing here downloaded it and the `cat` silently produced a
-# T2T-only FASTA (docs/host_depletion_references.md); both steps now stop the script if they fail.
-wget -q -O ref/NC_001422.fna "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore&id=NC_001422.1&rettype=fasta&retmode=text"
-[ -s ref/NC_001422.fna ] || { echo "ERROR: phiX174 (NC_001422.1) download failed" >&2; exit 1; }
-cat ref/GCA_009914755.4_T2T-CHM13v2.0_genomic.fna ref/NC_001422.fna > ref/human-T2T-phiX.fna \
-    || { echo "ERROR: could not build ref/human-T2T-phiX.fna" >&2; exit 1; }
+download_host_references() (
+    mkdir -p ref
+    stage=$(mktemp -d ref/.download_host.XXXXXXXX)
+    trap 'rm -rf -- "$stage"' EXIT
+
+    t2t=GCA_009914755.4_T2T-CHM13v2.0_genomic.fna
+    grc=GCF_000001405.40_GRCh38.p14_genomic.fna
+    ncbi=https://ftp.ncbi.nlm.nih.gov/genomes/all
+    wget -q -O "$stage/$t2t.gz" "$ncbi/GCA/009/914/755/GCA_009914755.4_T2T-CHM13v2.0/$t2t.gz"
+    wget -q -O "$stage/$grc.gz" "$ncbi/GCF/000/001/405/GCF_000001405.40_GRCh38.p14/$grc.gz"
+    wget -q -O "$stage/NC_001422.fna" "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore&id=NC_001422.1&rettype=fasta&retmode=text"
+    (
+        cd "$stage"
+        # GRCh38.p14 MD5 is from NCBI; T2T and PhiX SHA-256 are from the deployed build record.
+        printf '%s  %s\n' c30471567037b2b2389d43c908c653e1 "$grc.gz" | md5sum -c -
+        printf '%s  %s\n' \
+            a2f8b712a1958a41b590ce67743c324d64462e17b6b4fdc62747ff4de4b09c75 "$t2t.gz" \
+            caa155c83967cc080f4f188f14f1f28c18d77448e87c3d00d3579ed348f4de2a NC_001422.fna | sha256sum -c -
+        gzip -dc "$t2t.gz" > "$t2t"
+        gzip -dc "$grc.gz" > GRCh38_latest_genomic.fna
+        check_fasta "$t2t" 25 3117292070
+        check_fasta GRCh38_latest_genomic.fna 705 3298430636
+        check_fasta NC_001422.fna 1 5386 NC_001422.1
+        cat "$t2t" NC_001422.fna > human-T2T-phiX.fna
+        check_fasta human-T2T-phiX.fna 26 3117297456
+    )
+    mv "$stage/$t2t" "$stage/GRCh38_latest_genomic.fna" "$stage/NC_001422.fna" "$stage/human-T2T-phiX.fna" ref/
+)
+
+download_host_references
+if [[ ${1:-} == --host-only ]]; then
+    exit 0
+fi
 
 curl -o ref/link_index https://raw.githubusercontent.com/human-pangenomics/HPP_Year1_Assemblies/main/assembly_index/Year1_assemblies_v2_genbank.index
 
