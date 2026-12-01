@@ -17,7 +17,7 @@ from, next to that run's `work/` and `pipeline_info/`:
 | `QC_SUMMARY` | `cmp.qc.summary.tsv` (one row per sample, 88 columns), `bracken_count_components.tsv` (per sample and taxon: Bracken's assigned/added/estimated counts, review #18) and `cmp_cohort_report.html` |
 
 Each directory can be moved on its own with the matching parameter: `--unmapped_bam_dir`,
-`--fastqc_dir`, `--mapped_reads_dir`, `--krakenuniq_bracken_dir`, `--metaphlan4_dir`,
+`--fastqc_dir` (one folder per sample; reports named `<sample>.<stage>.<mate>`), `--mapped_reads_dir`, `--krakenuniq_bracken_dir`, `--metaphlan4_dir`,
 `--consensus_taxa_dir`, `--humann3_dir`, `--decontam_dir`, `--batch_corr_dir`, `--validation_dir`,
 `--multiqc_dir` and `--qc_summary_dir`. Each defaults to its name under `--outdir`.
 

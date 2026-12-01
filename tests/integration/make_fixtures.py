@@ -420,10 +420,13 @@ def main():
             for _ in range(spec.get("host_a_singles", 0)):
                 name, s, _ = sim.single("hostA", "hstA")
                 r1.append((name, s)); host_a += 1
-            f1 = out / f"samples/{sample}_R1.fastq.gz"
+            # Every FASTQ sample is samples/<sample>/R1.fastq.gz: identical basenames across samples,
+            # the FastQC/MultiQC collision case (review T11).
+            (out / f"samples/{sample}").mkdir(parents=True, exist_ok=True)
+            f1 = out / f"samples/{sample}/R1.fastq.gz"
             write_fastq_gz(f1, r1)
             if r2:
-                f2 = out / f"samples/{sample}_R2.fastq.gz"
+                f2 = out / f"samples/{sample}/R2.fastq.gz"
                 write_fastq_gz(f2, r2)
                 sheet.append(f"{sample},,,,{f1},{f2}")
             else:

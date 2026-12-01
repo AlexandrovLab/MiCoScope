@@ -2,6 +2,12 @@
 
 Not yet released; these are the changes since the last tagged state of `main`.
 
+- **FastQC reports are named and published per sample and stage (review T11).** FastQC named
+  each report after its input file, so two samples whose FASTQ files share a name (both
+  `R1.fastq.gz`) overwrote each other in `FASTQC/` and could merge in MultiQC. Inputs are now
+  linked as `<sample>.<stage>.<R1|R2|reads>.fastq.gz` (stages raw, filtered, after_hg38,
+  after_t2t, host_depleted) and published under `FASTQC/<sample>/`. Reports only; no counts change.
+
 - **HUMAnN no longer changes the taxonomy (reviews D05, S28); results change only for HUMAnN runs.**
   `--skip_humann3 false` used to switch the whole run's MetaPhlAn step to the vJun23 database, so
   asking for functional profiles also changed the genus whitelist and every taxonomic table. Now

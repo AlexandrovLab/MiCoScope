@@ -186,6 +186,18 @@ def run_a(fx, run, expected):
               f"status={r.get('decontam_final_status')}")
 
     check("A: MultiQC report", (res / "MULTIQC/multiqc_report.html").exists())
+    # T11: FASTQ samples share basenames (samples/<s>/R1.fastq.gz); each sample, stage and mate
+    # must stay identifiable in FASTQC/ and in MultiQC's FastQC table.
+    fq = {s: e for s, e in samples.items() if e["kind"] == "fastq_paired"}
+    mq = res / "MULTIQC/multiqc_data/multiqc_fastqc.txt"
+    mq_names = {r.get("Sample") for r in read_tsv(mq)} if mq.exists() else set()
+    for s, e in fq.items():
+        want = [f"{s}.raw.R1", f"{s}.raw.R2"] + [f"{s}.{st}.reads" for st in
+                                                 ("filtered", "after_hg38", "after_t2t", "host_depleted")]
+        have = [w for w in want if (res / f"FASTQC/{s}/{w}_fastqc.zip").exists()]
+        check(f"A: {s} FastQC reports per stage and mate (T11)", have == want, f"{len(have)}/{len(want)}")
+        check(f"A: {s} every FastQC stage/mate is a separate MultiQC sample (T11)",
+              all(w in mq_names for w in want), f"{sum(w in mq_names for w in want)}/{len(want)}")
     check("A: cohort report", (res / "QC_SUMMARY/cmp_cohort_report.html").exists())
     prov = list((run / "pipeline_info/provenance").glob("*.json")) if (run / "pipeline_info/provenance").exists() else []
     check("A: provenance record written", len(prov) >= 1, f"{len(prov)} files")
