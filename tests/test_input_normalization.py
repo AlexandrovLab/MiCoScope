@@ -118,9 +118,12 @@ class InputNormalizationTests(unittest.TestCase):
         self.assertNotIn("params.metaphlan4_dir", module)
 
         text = (ROOT / "main.nf").read_text()
-        # Inner join: HUMAnN3 runs only on samples MetaPhlAn ran on (decided 2026-09-23).
-        self.assertIn(".join(METAPHLAN_PROFILES)\n", text)
-        self.assertNotIn(".join(METAPHLAN_PROFILES, remainder: true)", text)
+        # Inner join: HUMAnN3 runs only on samples MetaPhlAn ran on (decided 2026-09-23). Its profile
+        # is the primary one, or the separate HUMAnN-only run on the same gated reads (D05).
+        self.assertIn(".join(HUMANN_PROFILES)\n", text)
+        self.assertNotIn(".join(HUMANN_PROFILES, remainder: true)", text)
+        self.assertIn("!Mpa.separateHumannProfile(params) ? METAPHLAN_PROFILES :", text)
+        self.assertIn("metaphlan4_humann(METAPHLAN_INPUT,", text)
 
     def test_consensus_runs_even_when_no_sample_reached_metaphlan(self):
         """With no MetaPhlAn table, consensus must still run and pass Bracken through,
@@ -145,12 +148,17 @@ class InputNormalizationTests(unittest.TestCase):
         # modules read the resolved value, never a hard-coded database name (review #15).
         self.assertIn('params.metaphlan_index="auto"', (ROOT / "main.nf").read_text())
         self.assertIn("params.metaphlan_index", (ROOT / "lib" / "Mpa.groovy").read_text())
-        for name in ("metaphlan4.nf", "humann3.nf"):
+        # metaphlan4.nf runs the primary profile (Mpa.index/dbDir) and the HUMAnN-only profile
+        # (Mpa.humannIndex/humannDbDir); humann3.nf reads only the HUMAnN profile's database (D05).
+        uses = {"metaphlan4.nf": ("Mpa.index(params)", "Mpa.dbDir(params)",
+                                  "Mpa.humannIndex(params)", "Mpa.humannDbDir(params)"),
+                "humann3.nf": ("Mpa.humannIndex(params)", "Mpa.humannDbDir(params)")}
+        for name, calls in uses.items():
             module = (ROOT / "Modules" / name).read_text()
             self.assertNotIn("mpa_vJun23", module, name)
             self.assertNotIn("mpa_vJan26", module, name)
-            self.assertIn("Mpa.index(params)", module, name)
-            self.assertIn("Mpa.dbDir(params)", module, name)
+            for call in calls:
+                self.assertIn(call, module, name)
 
     def test_config_has_no_top_level_function(self):
         """check_max() is a top-level function, which the Nextflow 25+ config parser

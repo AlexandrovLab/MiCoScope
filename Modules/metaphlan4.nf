@@ -1,5 +1,36 @@
 nextflow.enable.dsl=2
 
+// The MetaPhlAn command, shared by the primary profile and the HUMAnN-only profile.
+//
+// MetaPhlAn 4.2 renamed --bowtie2db to --db_dir and --bowtie2out to --mapout (the 4.2.x binary
+// rejects the old names: "unrecognized arguments", vJan26 arm, 22 Nov 2026). --index, -o, --nproc
+// and --input_type are unchanged. The dialect is read from the installed binary's help text,
+// captured whole before it is searched: piping `metaphlan --help` into `grep -q` under pipefail
+// can fail on SIGPIPE when grep stops early, which picked the wrong dialect (review T07). A
+// binary that offers neither flag stops the task instead of guessing.
+def metaphlanCommand(String sample, String inputs, String dbDir, String index, int cpus, String extra) {
+    """
+    gzip -dc ${inputs} > "${sample}.trimmed.fastq"
+
+    MPA_HELP=\$(metaphlan --help 2>&1 || true)
+    case "\$MPA_HELP" in
+        *--db_dir*)    DB_FLAG=--db_dir;    MAP_FLAG=--mapout ;;
+        *--bowtie2db*) DB_FLAG=--bowtie2db; MAP_FLAG=--bowtie2out ;;
+        *) echo "ERROR: metaphlan --help shows neither --db_dir nor --bowtie2db; unknown MetaPhlAn CLI" >&2
+           exit 1 ;;
+    esac
+
+    metaphlan "${sample}.trimmed.fastq" \\
+        "\$DB_FLAG" "${dbDir}" \\
+        --index ${index} \\
+        "\$MAP_FLAG" "${sample}.metagenome.bowtie2.bz2" \\
+        ${extra} \\
+        --nproc ${cpus} \\
+        --input_type fastq \\
+        -o "${sample}.profiled_metagenome.txt"
+    """
+}
+
 process metaphlan4 {
     label 'per_sample'   // --sample_failure_strategy
     label 'process_high'
@@ -10,7 +41,7 @@ process metaphlan4 {
 
     input:
     tuple val(sampleID), path(reads)
- 
+
     // Digests of the helper scripts / references this task uses (Provenance.code/.data). A val
     // input, so editing a script or swapping a reference invalidates -resume for exactly the
     // dependent tasks; embedding it in the script text does NOT (verified 2026-09-23).
@@ -25,43 +56,40 @@ process metaphlan4 {
 
 
     script:
-
-    // Define the sample name from the input file name
-    def SAMPLE_NAME = sampleID
     def read_files = reads instanceof Collection ? reads : [reads]
     def inputs = read_files.collect { "\"${it}\"" }.join(' ')
-
     """
-    # A failing stage inside a pipeline must fail the task. No pipe
-    # exists in this script today; the switch protects whatever is added later.
+    # A failing stage inside a pipeline must fail the task.
     set -o pipefail
-    # The [DEBUG] PATH / which / --version echo that was here is replaced by the tool-version record.
     ${ToolVersions.record(task, params, 'metaphlan bowtie2')}
-    out1="${SAMPLE_NAME}.metagenome.bowtie2.bz2"
-    out2="${SAMPLE_NAME}.sam.bz2"
-    out3="${SAMPLE_NAME}.profiled_metagenome.txt"
+    ${metaphlanCommand(sampleID, inputs, Mpa.dbDir(params), Mpa.index(params), task.cpus as int, "-s \"${sampleID}.sam.bz2\"")}
+    """
+}
 
-    # Actual execution
-    gzip -dc ${inputs} > "${SAMPLE_NAME}.trimmed.fastq"
+// The profile HUMAnN reads when the primary database is newer than HUMAnN 3.9 accepts
+// (lib/Mpa.groovy separateHumannProfile). Same reads, vJun23-era database, MetaPhlAn 4.1. Its
+// output goes to HUMAnN only, never to consensus or the merged tables, so requesting functional
+// profiles cannot change the taxonomy (review D05/S28). Published under METAPHLAN4/humann_profile/.
+process metaphlan4_humann {
+    label 'per_sample'   // --sample_failure_strategy
+    label 'process_high'
+    scratch true
+    publishDir "${params.metaphlan4_dir}/humann_profile", mode: 'copy', saveAs: { fn -> fn.endsWith('.profiled_metagenome.txt') ? fn : null }
+    conda "${Mpa.humannEnv(params)}"
 
-    # MetaPhlAn 4.2 renamed --bowtie2db to --db_dir and --bowtie2out to --mapout (the 4.2.x
-    # binary rejects the old names: "unrecognized arguments", vJan26 arm, 22 Nov 2026).
-    # --index, -s, -o, --nproc and --input_type are unchanged. Detect the dialect from the
-    # installed binary so one module serves 4.1 and 4.2.
-    if metaphlan --help 2>&1 | grep -q -- '--db_dir'; then
-        DB_FLAG=--db_dir; MAP_FLAG=--mapout
-    else
-        DB_FLAG=--bowtie2db; MAP_FLAG=--bowtie2out
-    fi
+    input:
+    tuple val(sampleID), path(reads)
+    val deps
 
-    # Run MetaPhlAn4
-    metaphlan "${SAMPLE_NAME}.trimmed.fastq" \\
-        "\$DB_FLAG" "${Mpa.dbDir(params)}" \\
-        --index ${Mpa.index(params)} \\
-        "\$MAP_FLAG" "${SAMPLE_NAME}.metagenome.bowtie2.bz2" \\
-        -s "${SAMPLE_NAME}.sam.bz2" \\
-        --nproc ${task.cpus} \\
-        --input_type fastq \\
-        -o "${SAMPLE_NAME}.profiled_metagenome.txt"
+    output:
+    tuple val(sampleID), path("*.profiled_metagenome.txt")
+
+    script:
+    def read_files = reads instanceof Collection ? reads : [reads]
+    def inputs = read_files.collect { "\"${it}\"" }.join(' ')
+    """
+    set -o pipefail
+    ${ToolVersions.record(task, params, 'metaphlan bowtie2')}
+    ${metaphlanCommand(sampleID, inputs, Mpa.humannDbDir(params), Mpa.humannIndex(params), task.cpus as int, '')}
     """
 }

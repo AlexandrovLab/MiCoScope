@@ -47,7 +47,7 @@ process humann3 {
         --search-mode uniref90 \\
         --nucleotide-database ${params.humann3_nucleotide_db} \\
         --protein-database ${params.humann3_protein_db} \\
-        --metaphlan-options "--bowtie2db ${Mpa.dbDir(params)} -x ${Mpa.index(params)}" \\
+        --metaphlan-options "--bowtie2db ${Mpa.humannDbDir(params)} -x ${Mpa.humannIndex(params)}" \\
         --output . \\
         --output-basename ${SAMPLE_NAME} \\
         --threads ${task.cpus} \\

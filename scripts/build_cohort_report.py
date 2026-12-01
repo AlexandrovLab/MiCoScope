@@ -378,7 +378,10 @@ def metaphlan_banner(record):
     if not selection:
         return ""
     warning = ""
-    if selection["mode"] == "humann_compatible_switch":
+    if selection.get("humann_profile") == "separate":
+        warning = (" HUMAnN read a separate profile from "
+                   f"{html.escape(str(selection.get('humann_index')))}; taxonomy and consensus use only the primary profile.")
+    elif selection.get("mode") == "humann_compatible_switch":   # run records before D05
         warning = " Requesting HUMAnN selected the compatible legacy database for primary taxonomy too."
     elif selection.get("humann_incompatible"):
         warning = " The selected index is incompatible with HUMAnN 3.9; functional profiling was skipped."

@@ -238,9 +238,10 @@ params.pangenome_db=null  // optional .mmi file or directory containing .mmi fil
 params.host_depletion_frag = 'no'   // no (default, 2026-10-06) | auto: minimap2 -ax sr pairs ADJACENT mates (fragment mode); 'no' makes depletion independent of input route/record order
 params.kraken_db=null     // Set in a site profile or with --kraken_db
 // MetaPhlAn database: the newest the site configures (vJan26 on TSCC) is the default. HUMAnN 3.9
-// reads only vJun23-era profiles, so --skip_humann3 false switches to --metaphlan_db_vjun23 (lib/Mpa.groovy).
+// reads only vJun23-era profiles, so --skip_humann3 false adds a separate HUMAnN-only profile on
+// --metaphlan_db_vjun23; the primary profile and all taxonomy are unchanged (lib/Mpa.groovy, D05).
 params.metaphlan_db=null         // Set in a site profile or with --metaphlan_db
-params.metaphlan_db_vjun23=null  // vJun23-era database used when HUMAnN is requested; site profile or flag
+params.metaphlan_db_vjun23=null  // vJun23-era database for the HUMAnN-only profile; site profile or flag
 params.metaphlan_index="auto"    // auto: the single mpa_*.pkl in the database directory; or an explicit index name
 params.humann3_nucleotide_db=null  // Set in a site profile or with --humann3_nucleotide_db
 params.humann3_protein_db=null     // Set in a site profile or with --humann3_protein_db
@@ -312,7 +313,7 @@ include { mapReads } from './Modules/map_reads.nf'
 include { lowAsSurvival } from './Modules/low_as_survival.nf'
 // Taxonomic classification modules
 include { Bracken } from './Modules/Bracken.nf'
-include { metaphlan4 } from './Modules/metaphlan4.nf'
+include { metaphlan4; metaphlan4_humann } from './Modules/metaphlan4.nf'
 include { process_metaphlan; process_bracken; consensus_taxa } from './Modules/preprocess_taxa.nf'
 include { humann3; merge_humann3 } from './Modules/humann3.nf'
 
@@ -403,17 +404,16 @@ def boolParam(String name, value) {
 
 // HUMAnN 3.9 accepts MetaPhlAn profiles only from the v3/vJun23-era databases and refuses
 // anything newer outright ("not generated with the database version v3 or vJun23"; probed
-// with a vJan26 profile, 23 Nov 2026). When functional profiling is requested
-// together with a newer --metaphlan_index, warn at launch and SKIP HUMAnN instead of failing
-// hours in: the user chooses between the newer taxonomy and functional profiles.
-// With --metaphlan_index auto, lib/Mpa.groovy has already switched to the vJun23 database, so
-// this fires only for an EXPLICIT incompatible index (or a database directory that can't be read).
+// with a vJan26 profile, 23 Nov 2026). lib/Mpa.groovy gives HUMAnN its own vJun23-era profile
+// when the primary index is newer (review D05), and Mpa.check stops the launch when that database
+// is missing or too new. This guard is the last line: if the profile HUMAnN would read still
+// cannot be resolved to a compatible index, warn at launch and SKIP HUMAnN instead of failing hours in.
 def humannDbGuard(boolean skip) {
-    def idx = (Mpa.index(params) ?: params.metaphlan_index).toString()
+    def idx = (Mpa.humannIndex(params) ?: params.metaphlan_index).toString()
     if (!skip && !Mpa.humannCompatible(idx)) {
         log.warn "HUMAnN3 SKIPPED: HUMAnN 3.9 only accepts MetaPhlAn profiles from the v3/vJun23 " +
-                 "databases, and --metaphlan_index is '${idx}'. For functional profiles, run with " +
-                 "the vJun23 database (e.g. --metaphlan_index mpa_vJun23_CHOCOPhlAnSGB_202307)."
+                 "databases, and the profile for HUMAnN would use '${idx}'. Set --metaphlan_db_vjun23 " +
+                 "to a vJun23-era database (e.g. mpa_vJun23_CHOCOPhlAnSGB_202403)."
         return true
     }
     return skip
@@ -816,9 +816,10 @@ workflow {
                 stages_requested: RunRecord.stages(params, runFlags),
                 metaphlan_selection: params.start_from == 'beginning' && !skipClassification ? [
                     index: Mpa.index(params),
-                    mode: Mpa.switched(params) ? 'humann_compatible_switch' :
-                        (Mpa.humannCompatible(Mpa.index(params)) ? 'legacy_index' : 'configured_index'),
-                    humann_incompatible: Mpa.humannRequested(params) && !Mpa.humannCompatible(Mpa.index(params)),
+                    mode: Mpa.humannCompatible(Mpa.index(params)) ? 'legacy_index' : 'configured_index',
+                    humann_profile: Mpa.separateHumannProfile(params) ? 'separate' :
+                        (Mpa.humannRequested(params) ? 'primary' : 'not_requested'),
+                    humann_index: Mpa.humannRequested(params) ? Mpa.humannIndex(params) : null,
                 ] : null,
                 params          : params.collectEntries { key, value -> [(key): value?.toString()] },
             ],
@@ -828,6 +829,7 @@ workflow {
                 pangenome_db         : Provenance.data(params.pangenome_db),
                 kraken_db            : Provenance.data(params.kraken_db),
                 metaphlan_db         : Provenance.data(Mpa.dbDir(params)),
+                metaphlan_db_vjun23  : Mpa.separateHumannProfile(params) ? Provenance.data(Mpa.humannDbDir(params)) : null,
                 humann3_nucleotide_db: Provenance.data(params.humann3_nucleotide_db),
                 humann3_protein_db   : Provenance.data(params.humann3_protein_db),
                 cram_reference       : Provenance.data(params.cram_reference),
@@ -1143,15 +1145,18 @@ workflow {
                 // visible per sample in the QC summary (metaphlan_genera is NA when skipped).
                 // Taking the profile from the channel rather than the published METAPHLAN4
                 // directory avoids racing metaphlan4 itself.
+                // Its profile is the primary one, or a separate vJun23 run that feeds HUMAnN only (D05).
+                def HUMANN_PROFILES = !Mpa.separateHumannProfile(params) ? METAPHLAN_PROFILES :
+                    metaphlan4_humann(METAPHLAN_INPUT, depsOf([], [Mpa.humannDbDir(params)]))
                 CLASSIFICATION_READS
-                    .join(METAPHLAN_PROFILES)
+                    .join(HUMANN_PROFILES)
                     .set { HUMANN3_INPUT }
                 HUMANN3_INPUT.count().subscribe { n ->
                     if (n == 0) log.warn "HUMAnN3 was requested but no sample cleared " +
                         "--consensus_min_reads (${params.consensus_min_reads}); no functional profiles will be produced."
                 }
 
-                humann3(HUMANN3_INPUT, depsOf([], [params.humann3_nucleotide_db, params.humann3_protein_db, Mpa.dbDir(params)])).set { HUMANN3_OUT }
+                humann3(HUMANN3_INPUT, depsOf([], [params.humann3_nucleotide_db, params.humann3_protein_db, Mpa.humannDbDir(params)])).set { HUMANN3_OUT }
 
                 // Collect per-sample outputs for merging
                 HUMANN3_OUT.multiMap { genefamilies, pathabundance, pathcoverage ->

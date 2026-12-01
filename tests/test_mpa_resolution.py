@@ -1,10 +1,11 @@
-"""MetaPhlAn database / index / environment resolution, lib/Mpa.groovy (review #15, Nov 2026).
+"""MetaPhlAn database / index / environment resolution, lib/Mpa.groovy (review #15; D05/S28, Dec 2026).
 
-The default database is the newest the site configures (vJan26 on TSCC) with MetaPhlAn 4.2.
-HUMAnN 3.9 reads only vJun23-era profiles, so --skip_humann3 false with --metaphlan_index auto
-switches to --metaphlan_db_vjun23 and MetaPhlAn 4.1.1. Explicit settings win. --metaphlan_index
-auto takes the index from the single mpa_*.pkl in the database directory, so callers that pass an
-older database keep their old behaviour.
+The primary profile always uses the configured database (vJan26 on TSCC) with MetaPhlAn 4.2, and it
+alone feeds consensus and the taxonomy. HUMAnN 3.9 reads only vJun23-era profiles, so with
+--skip_humann3 false and a newer primary index a SEPARATE profile is made on --metaphlan_db_vjun23
+with MetaPhlAn 4.1.1, for HUMAnN only. Requesting HUMAnN therefore never changes the primary
+database, index or environment. --metaphlan_index auto takes the index from the single mpa_*.pkl
+in the database directory.
 
 Each case runs the REAL lib/Mpa.groovy through Nextflow on placeholder database directories (empty
 .pkl files only). Skipped when Nextflow is not available (set NEXTFLOW to point at it).
@@ -40,7 +41,8 @@ params.skip_humann3 = true
 workflow {
     def err = Mpa.check(params)
     def db = Mpa.dbDir(params)
-    println "RESULT|${Mpa.switched(params)}|${db ? new File(db).name : 'null'}|${Mpa.index(params)}|${Mpa.env(params)}|${err ? 'ERR:' + err : 'ok'}"
+    def hdb = Mpa.humannDbDir(params)
+    println "RESULT|${Mpa.separateHumannProfile(params)}|${db ? new File(db).name : 'null'}|${Mpa.index(params)}|${Mpa.env(params)}|${hdb ? new File(hdb).name : 'null'}|${Mpa.humannIndex(params)}|${Mpa.humannEnv(params)}|${err ? 'ERR:' + err : 'ok'}"
 }
 '''
 
@@ -80,36 +82,52 @@ class MpaResolution(unittest.TestCase):
                            capture_output=True, text=True, timeout=600)
         line = next((l for l in r.stdout.splitlines() if l.startswith("RESULT|")), None)
         self.assertIsNotNone(line, f"no RESULT line; stderr:\n{r.stderr[-2000:]}")
-        _, switched, db, index, env, status = line.split("|", 5)
-        return dict(switched=switched, db=db, index=index, env=env, status=status)
+        _, separate, db, index, env, hdb, hindex, henv, status = line.split("|", 8)
+        return dict(separate=separate, db=db, index=index, env=env, hdb=hdb, hindex=hindex, henv=henv,
+                    status=status)
 
     def test_default_uses_the_newest_database_and_4_2(self):
         r = self.resolve("--metaphlan_db {T}/db_new --metaphlan_db_vjun23 {T}/db_old")
-        self.assertEqual((r["switched"], r["db"], r["index"], r["env"], r["status"]),
+        self.assertEqual((r["separate"], r["db"], r["index"], r["env"], r["status"]),
                          ("false", "db_new", "mpa_vJan26_CHOCOPhlAnSGB_202605", "ENV42", "ok"))
 
-    def test_humann_switches_to_vjun23_and_4_1(self):
+    def test_humann_leaves_the_primary_profile_unchanged(self):
+        """D05/S28: the HUMAnN flag must not change what consensus and the taxonomy read."""
+        off = self.resolve("--metaphlan_db {T}/db_new --metaphlan_db_vjun23 {T}/db_old")
+        on = self.resolve("--metaphlan_db {T}/db_new --metaphlan_db_vjun23 {T}/db_old --skip_humann3 false")
+        self.assertEqual((on["db"], on["index"], on["env"]), (off["db"], off["index"], off["env"]))
+
+    def test_humann_gets_a_separate_vjun23_profile_with_4_1(self):
         r = self.resolve("--metaphlan_db {T}/db_new --metaphlan_db_vjun23 {T}/db_old --skip_humann3 false")
-        self.assertEqual((r["switched"], r["db"], r["index"], r["env"], r["status"]),
+        self.assertEqual((r["separate"], r["hdb"], r["hindex"], r["henv"], r["status"]),
                          ("true", "db_old", "mpa_vJun23_CHOCOPhlAnSGB_202307", "ENV41", "ok"))
 
-    def test_humann_with_an_old_database_given_directly_needs_no_switch(self):
+    def test_humann_with_an_old_primary_database_reuses_the_primary_profile(self):
         r = self.resolve("--metaphlan_db {T}/db_old --skip_humann3 false")
-        self.assertEqual((r["switched"], r["db"], r["env"], r["status"]), ("false", "db_old", "ENV41", "ok"))
+        self.assertEqual((r["separate"], r["db"], r["env"], r["hdb"], r["henv"], r["status"]),
+                         ("false", "db_old", "ENV41", "db_old", "ENV41", "ok"))
 
     def test_humann_without_a_vjun23_database_stops_at_launch_naming_the_parameter(self):
         r = self.resolve("--metaphlan_db {T}/db_new --skip_humann3 false")
         self.assertTrue(r["status"].startswith("ERR:"), r)
         self.assertIn("--metaphlan_db_vjun23", r["status"])
 
-    def test_explicit_index_wins_over_the_humann_switch(self):
+    def test_humann_database_that_is_itself_too_new_stops_at_launch(self):
+        r = self.resolve("--metaphlan_db {T}/db_new --metaphlan_db_vjun23 {T}/db_new --skip_humann3 false")
+        self.assertTrue(r["status"].startswith("ERR:"), r)
+        self.assertIn("does not accept", r["status"])
+
+    def test_explicit_index_sets_the_primary_profile_only(self):
         r = self.resolve("--metaphlan_db {T}/db_new --metaphlan_db_vjun23 {T}/db_old --skip_humann3 false "
                          "--metaphlan_index mpa_vJan26_CHOCOPhlAnSGB_202605")
-        self.assertEqual((r["switched"], r["db"], r["index"]), ("false", "db_new", "mpa_vJan26_CHOCOPhlAnSGB_202605"))
+        self.assertEqual((r["separate"], r["db"], r["index"], r["hindex"], r["status"]),
+                         ("true", "db_new", "mpa_vJan26_CHOCOPhlAnSGB_202605",
+                          "mpa_vJun23_CHOCOPhlAnSGB_202307", "ok"))
 
-    def test_explicit_env_wins(self):
-        r = self.resolve("--metaphlan_db {T}/db_new --metaphlan4_env /my/env.txt")
-        self.assertEqual(r["env"], "/my/env.txt")
+    def test_explicit_env_sets_the_primary_profile_only(self):
+        r = self.resolve("--metaphlan_db {T}/db_new --metaphlan_db_vjun23 {T}/db_old --skip_humann3 false "
+                         "--metaphlan4_env /my/env.txt")
+        self.assertEqual((r["env"], r["henv"]), ("/my/env.txt", "ENV41"))
 
     def test_ambiguous_database_directory_stops_and_asks_for_an_index(self):
         r = self.resolve("--metaphlan_db {T}/db_two")
@@ -118,9 +136,8 @@ class MpaResolution(unittest.TestCase):
 
     def test_legacy_callers_with_an_old_database_are_unchanged(self):
         r = self.resolve("--metaphlan_db {T}/db_old")
-        self.assertEqual((r["switched"], r["index"], r["env"], r["status"]),
+        self.assertEqual((r["separate"], r["index"], r["env"], r["status"]),
                          ("false", "mpa_vJun23_CHOCOPhlAnSGB_202307", "ENV41", "ok"))
-
 
 if __name__ == "__main__":
     unittest.main()

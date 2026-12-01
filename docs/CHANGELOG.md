@@ -2,6 +2,14 @@
 
 Not yet released; these are the changes since the last tagged state of `main`.
 
+- **HUMAnN no longer changes the taxonomy (reviews D05, S28); results change only for HUMAnN runs.**
+  `--skip_humann3 false` used to switch the whole run's MetaPhlAn step to the vJun23 database, so
+  asking for functional profiles also changed the genus whitelist and every taxonomic table. Now
+  the primary profile (vJan26) always feeds consensus and the tables, and a separate MetaPhlAn 4.1.1
+  run on `--metaphlan_db_vjun23` makes the profile HUMAnN reads (`METAPHLAN4/humann_profile/`).
+  Cost: one extra MetaPhlAn run per gated sample, only with HUMAnN. The MetaPhlAn help-text check
+  now captures the full text before matching and stops on an unknown CLI (review T07).
+
 - **The tool is renamed MiCoScope, and the repository moves to `AlexandrovLab/MiCoScope` (review #33).**
   Names only; no run changes. Kept on purpose: the `CMPipelinePatch` field built into the patched ConQuR
   package (renaming it means rebuilding that package), database directories on disk

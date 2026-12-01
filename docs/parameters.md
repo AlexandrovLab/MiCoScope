@@ -132,7 +132,7 @@ Paths and values are validated before the first task runs. The run-mode guides i
 | `--pangenome_db` | `null` | optional .mmi file or directory containing .mmi files |
 | `--kraken_db` | `null` | Set in a site profile or with --kraken_db |
 | `--metaphlan_db` | `null` | the default MetaPhlAn database directory; set in a site profile (TSCC: vJan26) or with --metaphlan_db |
-| `--metaphlan_db_vjun23` | `null` | a vJun23-era MetaPhlAn database. With `--skip_humann3 false` and `--metaphlan_index auto`, MetaPhlAn switches to it (with MetaPhlAn 4.1.1), because HUMAnN 3.9 reads only vJun23-era profiles. Required only for that combination; the launch stops with a named error if it is missing |
+| `--metaphlan_db_vjun23` | `null` | a vJun23-era MetaPhlAn database for the HUMAnN-only profile. With `--skip_humann3 false` and a newer primary index, a separate MetaPhlAn 4.1.1 run on this database makes the profile HUMAnN reads (HUMAnN 3.9 reads only vJun23-era profiles); the primary profile and all taxonomy are unchanged. Required only for that combination; the launch stops with a named error if it is missing or holds a newer database |
 | `--metaphlan_index` | `auto` | `auto`: the single `mpa_*.pkl` in the database directory in use (so an older database passed as --metaphlan_db keeps working unchanged). An explicit index name is used as given; with HUMAnN requested and an index HUMAnN 3.9 cannot read, HUMAnN is skipped with a launch warning |
 | `--humann3_nucleotide_db` | `null` | Set in a site profile or with --humann3_nucleotide_db |
 | `--humann3_protein_db` | `null` | Set in a site profile or with --humann3_protein_db |

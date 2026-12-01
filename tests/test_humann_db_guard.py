@@ -46,17 +46,18 @@ class HumannDbGuard(unittest.TestCase):
         self.assertIn("vJun23", rule.group(1))
         self.assertIn("mpa_v3", rule.group(1))
 
-    def test_guard_reads_the_resolved_index(self):
-        # With --metaphlan_index auto the guard must see the index Mpa resolved (vJun23 after the
-        # HUMAnN switch), not the literal 'auto', or every HUMAnN run would be skipped.
-        self.assertIn("Mpa.index(params)", guard_body())
+    def test_guard_reads_the_index_humann_will_use(self):
+        # The guard must judge the profile HUMAnN actually reads (the separate vJun23 profile when the
+        # primary index is newer; D05), not the primary index or the literal 'auto', or every
+        # HUMAnN run on a vJan26 primary would be skipped.
+        self.assertIn("Mpa.humannIndex(params)", guard_body())
 
     def test_incompatible_index_warns_and_skips_never_errors(self):
         body = guard_body()
         self.assertIn("log.warn", body, "must warn, visibly, at launch")
         self.assertIn("return true", body, "must skip (return true), letting the run continue")
         self.assertNotIn("error ", body, "must not fail the run; the user chooses by flag")
-        self.assertIn("vJun23_CHOCOPhlAnSGB_202307", body,
+        self.assertIn("vJun23_CHOCOPhlAnSGB_202403", body,
                       "the warning must name the database that restores functional profiles")
 
     def test_workflow_block_stays_under_the_v1_parser_limit(self):

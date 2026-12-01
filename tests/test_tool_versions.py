@@ -314,9 +314,10 @@ class RecordScript(unittest.TestCase):
 
 PROCESS_RE = re.compile(r"^process\s+(\w+)\s*\{", re.M)
 RECORD_RE = re.compile(r"ToolVersions\.record\(task, params, '([^']+)'\)")
-CONDA_RE = re.compile(r'^\s*conda\s+"\$\{(?:params\.(\w+)|(Mpa)\.env\(params\))\}"', re.M)
-# A process whose env is "${Mpa.env(params)}" runs in either MetaPhlAn lockfile (4.1.1 for
-# vJun23-era databases, 4.2.6 for newer; lib/Mpa.groovy), so its tools must be pinned in both.
+CONDA_RE = re.compile(r'^\s*conda\s+"\$\{(?:params\.(\w+)|(Mpa)\.(?:env|humannEnv)\(params\))\}"', re.M)
+# A process whose env is "${Mpa.env(params)}" or "${Mpa.humannEnv(params)}" runs in either MetaPhlAn
+# lockfile (4.1.1 for vJun23-era databases, 4.2.6 for newer; lib/Mpa.groovy), so its tools must be
+# pinned in both.
 MPA_ENVS = ("metaphlan41_env", "metaphlan42_env")
 
 
