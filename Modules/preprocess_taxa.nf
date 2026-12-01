@@ -135,6 +135,7 @@ process consensus_taxa {
     path "bracken.metaphlan.common.species.mpa.report.txt"
     path "consensus_status.tsv"
     path "bracken_library_sizes.tsv"
+    path "consensus_unmatched_genera.tsv"
 
     script:
     def metaphlan_arg = metaphlan_file ? "--metaphlan ${metaphlan_file}" : ''
@@ -148,6 +149,7 @@ process consensus_taxa {
                                      --output_common_genus bracken.metaphlan.common.genus.mpa.report.txt \\
                                      --output_common_species bracken.metaphlan.common.species.mpa.report.txt \\
                                      --output_status consensus_status.tsv \\
-                                     --output_library_sizes bracken_library_sizes.tsv
+                                     --output_library_sizes bracken_library_sizes.tsv \\
+                                     --output_unmatched consensus_unmatched_genera.tsv
     """
 }

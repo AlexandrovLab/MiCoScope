@@ -20,8 +20,8 @@ parser.add_argument("--bracken_genus", required=True, help="Path to the Bracken 
 parser.add_argument("--bracken_species", required=True, help="Path to the Bracken species MPA report.")
 parser.add_argument("--min_reads", type=float, default=100000,
                     help="Reported only (samples_above_min_reads in consensus_status.tsv): the gate itself is "
-                         "applied upstream on the KrakenUniq root count, and consensus uses every sample "
-                         "MetaPhlAn ran on (default: 100000).")
+                         "applied upstream on the KrakenUniq microbial-scope count, and consensus uses every "
+                         "sample MetaPhlAn ran on (default: 100000).")
 parser.add_argument("--output", required=True, help="Path to save the output visualization (PDF).")
 parser.add_argument("--output_common_genus",required=True, help="Path to save filtered common genus report (TXT).")
 parser.add_argument("--output_common_species", required=True, help="Path to save filtered common species report (TXT).")
@@ -29,6 +29,13 @@ parser.add_argument("--output_library_sizes", default="bracken_library_sizes.tsv
                     help="Path to save each sample's total Bracken reads (genus and species tables, "
                          "before any consensus filtering). Decontamination uses it to tell a sample "
                          "that is all-zero after filtering from an empty library.")
+parser.add_argument("--output_unmatched", default="consensus_unmatched_genera.tsv",
+                    help="Genera named by only one profiler among the consensus samples, with prevalence "
+                         "and abundance, so a naming difference is not read as disagreement (review S29).")
+parser.add_argument("--high_abundance_share", type=float, default=0.01,
+                    help="An unmatched genus is flagged high_abundance when it holds at least this share of "
+                         "the Bracken genus reads, or this share (x100, %%) of mean MetaPhlAn abundance, in "
+                         "the consensus samples (default: 0.01).")
 parser.add_argument("--output_status", default="consensus_status.tsv",
                     help="Path to save which path ran (consensus or bracken_passthrough) and why, as counts only.")
 
@@ -114,25 +121,24 @@ print(f"Common samples for consensus: {len(common_samples)}")
 passthrough = len(common_samples) < 2
 if passthrough:
     reason = (f"{len(metaphlan_sample_cols)} sample(s) cleared the MetaPhlAn gate "
-              f"(>= {args.min_reads:g} KrakenUniq root reads), "
+              f"(>= {args.min_reads:g} KrakenUniq microbial reads), "
               f"{len(common_samples)} also profiled by MetaPhlAn; consensus needs >= 2")
     print(f"WARNING: consensus skipped, Bracken passed through unfiltered: {reason}")
 
 if not passthrough:
-    # Bracken proportions: fraction of samples with non-zero counts per genus
-    bracken_props = {}
-    for _, row in bracken_genus_df.iterrows():
-        genus = row['genus_name']
-        vals = row[common_samples].values.astype(float)
-        bracken_props[genus] = (vals > 0).sum() / len(common_samples)
+    # Prevalence per genus NAME: the fraction of consensus samples in which any row carrying that
+    # name is non-zero. Two lineages can end in the same genus name (homonyms, or one name under two
+    # parents across database releases); a per-row dictionary kept only the last row's value (S29).
+    def prevalence(df):
+        present = df[common_samples].astype(float).gt(0).groupby(df['genus_name']).any()
+        return (present.sum(axis=1) / len(common_samples)).to_dict()
 
-    # MetaPhlAn proportions: fraction of samples with non-zero abundance per genus
-    metaphlan_props = {}
-    for _, row in metaphlan_df.iterrows():
-        genus = row['genus_name']
-        vals = row[common_samples].values.astype(float) if all(s in metaphlan_df.columns for s in common_samples) else []
-        if len(vals) > 0:
-            metaphlan_props[genus] = (vals > 0).sum() / len(common_samples)
+    def duplicated_names(df):
+        return int(df['genus_name'].duplicated(keep=False).groupby(df['genus_name']).any().sum())
+
+    bracken_props = prevalence(bracken_genus_df)
+    metaphlan_props = prevalence(metaphlan_df) if all(s in metaphlan_df.columns for s in common_samples) else {}
+    duplicate_names = {"bracken": duplicated_names(bracken_genus_df), "metaphlan": duplicated_names(metaphlan_df)}
 
     # Build proportions DataFrame
     all_genera = sorted(set(bracken_props.keys()) | set(metaphlan_props.keys()))
@@ -144,6 +150,30 @@ if not passthrough:
     common_taxa = proportions_df[(proportions_df['Bracken'] >= 0.01) & (proportions_df['Metaphlan'] >= 0.01)]
     print(f"Total genera assessed: {len(proportions_df)}")
     print(f"Common genera (>=1% prevalence in both): {len(common_taxa)}")
+
+    # Genera named by only one profiler (S29): detected by one, and the other has no detection under
+    # that name in the consensus samples. A renamed or reclassified genus shows up here as one
+    # bracken_only and one metaphlan_only row instead of silently failing the intersection.
+    b_reads = bracken_genus_df[common_samples].astype(float).groupby(bracken_genus_df['genus_name']).sum().sum(axis=1)
+    b_share = b_reads / b_reads.sum() if b_reads.sum() > 0 else b_reads * 0
+    m_mean = metaphlan_df[common_samples].astype(float).groupby(metaphlan_df['genus_name']).sum().mean(axis=1) \
+        if metaphlan_props else pd.Series(dtype=float)
+    unmatched = []
+    for genus in all_genera:
+        pb, pm = bracken_props.get(genus, 0), metaphlan_props.get(genus, 0)
+        if (pb > 0) == (pm > 0):
+            continue
+        reads, share, relab = float(b_reads.get(genus, 0)), float(b_share.get(genus, 0)), float(m_mean.get(genus, 0))
+        high = share >= args.high_abundance_share or relab >= 100 * args.high_abundance_share
+        unmatched.append([genus, "bracken_only" if pb > 0 else "metaphlan_only", round(pb, 6), round(pm, 6),
+                          round(reads), round(share, 6), round(relab, 6), "yes" if high else "no"])
+    unmatched_df = pd.DataFrame(unmatched, columns=[
+        "genus", "found_in", "prevalence_bracken", "prevalence_metaphlan", "bracken_reads",
+        "bracken_read_share", "metaphlan_mean_relab_pct", "high_abundance"])
+    unmatched_df = unmatched_df.sort_values(["high_abundance", "bracken_reads", "metaphlan_mean_relab_pct", "genus"],
+                                            ascending=[False, False, False, True])
+    print(f"Genera named by one profiler only: {len(unmatched_df)} "
+          f"({int((unmatched_df['high_abundance'] == 'yes').sum())} high-abundance)")
 
 
 # Filter all samples based on common genera (retain all samples, not just filtered ones)
@@ -161,6 +191,13 @@ bracken_species_output = bracken_species_df.drop(columns=['genus_name', 'species
 bracken_genus_output.to_csv(args.output_common_genus, sep="\t", index=False)
 bracken_species_output.to_csv(args.output_common_species, sep="\t", index=False)
 
+if passthrough:
+    unmatched_df = pd.DataFrame(columns=[
+        "genus", "found_in", "prevalence_bracken", "prevalence_metaphlan", "bracken_reads",
+        "bracken_read_share", "metaphlan_mean_relab_pct", "high_abundance"])
+    duplicate_names = {"bracken": "not_applicable", "metaphlan": "not_applicable"}
+unmatched_df.to_csv(args.output_unmatched, sep="\t", index=False)
+
 # Counts only -- no sample identifiers, so this is safe to quote in a report.
 status = [
     ("mode", "bracken_passthrough" if passthrough else "consensus"),
@@ -171,7 +208,13 @@ status = [
     ("samples_with_metaphlan", len(metaphlan_sample_cols)),
     ("samples_used_for_consensus", len(common_samples)),
     ("min_samples_per_profiler", "not_applicable" if passthrough else (len(common_samples) + 99) // 100),
-    ("consensus_eligibility_basis", "samples with a MetaPhlAn profile (Bracken-module gate on KrakenUniq root count)"),
+    ("consensus_eligibility_basis", "samples with a MetaPhlAn profile (Bracken-module gate on the KrakenUniq microbial-scope count)"),
+    ("genus_match", "exact genus name (no synonym crosswalk); see consensus_unmatched_genera.tsv"),
+    ("unmatched_genera_bracken_only", "not_applicable" if passthrough else int((unmatched_df["found_in"] == "bracken_only").sum())),
+    ("unmatched_genera_metaphlan_only", "not_applicable" if passthrough else int((unmatched_df["found_in"] == "metaphlan_only").sum())),
+    ("unmatched_genera_high_abundance", "not_applicable" if passthrough else int((unmatched_df["high_abundance"] == "yes").sum())),
+    ("duplicate_genus_names_bracken", duplicate_names["bracken"]),
+    ("duplicate_genus_names_metaphlan", duplicate_names["metaphlan"]),
     ("genus_rows_out", len(bracken_genus_output)),
     ("species_rows_out", len(bracken_species_output)),
     ("species_result", "nonempty" if bracken_species_output[species_sample_cols].gt(0).any().any() else "valid_empty"),

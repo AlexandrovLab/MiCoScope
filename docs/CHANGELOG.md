@@ -2,6 +2,16 @@
 
 Not yet released; these are the changes since the last tagged state of `main`.
 
+- **Consensus reports genera that only one profiler named (reviews S29, S07).** Genus consensus
+  matches KrakenUniq and MetaPhlAn by exact name, so a renamed or reclassified genus looked like
+  disagreement. `CONSENSUS_TAXA/consensus_unmatched_genera.tsv` lists every genus detected under a
+  name the other profiler never used, with both prevalences, Bracken reads and share, mean MetaPhlAn
+  abundance and a `high_abundance` flag (>= 1% of reads or abundance); `consensus_status.tsv` counts
+  them. Two lineages ending in the same genus name no longer overwrite each other's prevalence (the
+  union is used). No synonym crosswalk yet; that is for a later version. The route label and the
+  integer threshold (ceil(1% of shared samples)) were already in `consensus_status.tsv`; they are now
+  tested at 0, 1, 2, 50, 100 and 101 shared samples. Stale "root count" wording corrected.
+
 - **One sequencing file can no longer be listed under two sample IDs (review T02).** Unique IDs were
   enforced, but two IDs pointing at the same file gave two identical profiles (pseudoreplicates).
   Files are compared by identity (real path and inode), so relative/absolute paths, symlinks, R1/R2

@@ -10,7 +10,7 @@ from, next to that run's `work/` and `pipeline_info/`:
 | `MAPPED_READS` | `<sample>.host_depleted.fastq.gz` and `<sample>.depletion_counts.tsv`; `.hg38.fastq.gz` and `.hg38.t2t.fastq.gz` only with `--save_intermediates true` |
 | `BRACKEN` | KrakenUniq reports, Bracken genus/species tables, merged tables |
 | `METAPHLAN4` | per-sample profiles and the merged abundance tables |
-| `CONSENSUS_TAXA` | the consensus genus and species tables, `consensus_status.tsv`, `bracken_library_sizes.tsv`, and the Bracken vs MetaPhlAn prevalence plot |
+| `CONSENSUS_TAXA` | the consensus genus and species tables, `consensus_status.tsv` (route: `consensus` or `bracken_passthrough`, the shared-profile count and the integer detections needed per profiler), `consensus_unmatched_genera.tsv` (genera only one profiler named, with prevalence, abundance and a high-abundance flag: a naming difference is not disagreement), `bracken_library_sizes.tsv`, and the Bracken vs MetaPhlAn prevalence plot |
 | `HUMANN3` | gene families, pathway abundance and coverage, plus `merged/` |
 | `04_DECONTAMINATION`, `05_BATCH_CORRECTION`, `06_VALIDATION` | optional stages; see their sections |
 | `MULTIQC` | `multiqc_report.html` over fastp JSON and all five FastQC passes |
