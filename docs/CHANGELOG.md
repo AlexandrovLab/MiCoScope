@@ -2,6 +2,13 @@
 
 Not yet released; these are the changes since the last tagged state of `main`.
 
+- **Follow-ups to the round-2 review PRs (#11, #13, #14, #15).** Decontamination stops with a clear
+  message when no positive sample is selected, instead of dividing by zero. A broken validation cache
+  now says how to recover (remove that `ref-<key>` folder or use a new cache folder). Stale comments
+  are corrected (ChocoPhlAn location; an internal PR label). `docs/outputs.md` says that results
+  folders from before the results-folder guard must be resumed with a new `--outdir`, and that each
+  resume keeps the previous files under `.micoscope-publication/quarantine/`.
+
 - **Bowtie2 2.5.5 in every environment (review D07).** The HUMAnN environment moves from 2.5.4 to
   2.5.5, the version the MetaPhlAn environments already use. Its lockfile was re-solved; HUMAnN 3.9,
   MetaPhlAn 4.1.1, DIAMOND 2.1.12 and samtools/HTSlib 1.25 are unchanged.

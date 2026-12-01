@@ -435,6 +435,9 @@ evaluated_taxa <- taxon_ids[passes_prevalence]
 # The test gate still uses both roles. Output eligibility depends only on selected
 # positives, including any zero-total positives retained by the library policy.
 positive_samples <- validated_roles == "positive"
+if (!any(positive_samples)) {
+  stopf("No positive (non-control) samples were selected, so biological prevalence has no denominator. Check --positive_values and the sample types in the metadata")
+}
 positive_presence <- rowSums(filtered_counts[, positive_samples, drop = FALSE] > 0)
 positive_prevalence <- if (sum(positive_samples)) positive_presence / sum(positive_samples) else rep(NA_real_, length(taxon_ids))
 passes_positive_prevalence <- positive_presence > 0L & positive_prevalence >= args$min_prevalence

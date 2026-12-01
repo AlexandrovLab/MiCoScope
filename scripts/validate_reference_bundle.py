@@ -124,7 +124,10 @@ def main():
     try:
         print(verify(args.key, args.create))
     except (OSError, ValueError, csv.Error) as exc:
-        sys.exit(f"ERROR: validation reference: {exc}")
+        sys.exit(f"ERROR: validation reference: {exc}\n"
+                 "The reference folder is incomplete or does not match its build record. Remove that "
+                 "ref-<key> folder from --validation_cache_dir (or point --validation_cache_dir at a new "
+                 "folder) to rebuild it, or pass a different --validation_ref.")
 
 
 if __name__ == "__main__":

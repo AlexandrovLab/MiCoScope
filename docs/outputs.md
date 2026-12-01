@@ -27,7 +27,10 @@ directory. A resume with the same session, parameters and inputs can publish int
 existing output directory. MiCoScope archives the previous recorded files under
 `.micoscope-publication/quarantine/` before republishing the current results and writes
 an inventory in `.micoscope-publication/manifest.json`. If the stage directories contain
-files without a matching record, use a fresh output directory to preserve them.
+files without a matching record, use a fresh output directory to preserve them. This includes
+results folders written by versions before this guard (no `.micoscope-publication/` record):
+resume such a run with a new `--outdir`. Each resume keeps the previous files under
+`.micoscope-publication/quarantine/<attempt>/`; delete old attempts there when they are no longer needed.
 
 Run records are written **outside** the repository, under the launch directory, so
 concurrent runs do not overwrite each other's measurements:
