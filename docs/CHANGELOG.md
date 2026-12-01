@@ -2,6 +2,13 @@
 
 Not yet released; these are the changes since the last tagged state of `main`.
 
+- **The Bracken table merge rejects duplicated taxa instead of overwriting them (review T10).**
+  `scripts/combine_mpa.py` (from KrakenTools) kept only the last count when a taxon appeared twice
+  in one report and could print a taxon twice when a file's hierarchy was incomplete. Each input is
+  now validated (two columns, a non-negative count, each taxon once) and the output is a flat,
+  zero-filled union sorted by lineage, the same whatever the sample or row order. Valid inputs give
+  the same counts as before; only the row order of the raw merged table changes.
+
 - **FastQC reports are named and published per sample and stage (review T11).** FastQC named
   each report after its input file, so two samples whose FASTQ files share a name (both
   `R1.fastq.gz`) overwrote each other in `FASTQC/` and could merge in MultiQC. Inputs are now
