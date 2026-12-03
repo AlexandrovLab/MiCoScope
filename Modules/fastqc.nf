@@ -13,7 +13,8 @@ process FASTQC {
     label 'per_sample'   // --sample_failure_strategy
     scratch true
     label 'fastqc'
-    publishDir("${params.fastqc_dir}/${sampleID}", mode: 'copy')
+    // Per-sample folder through saveAs: Nextflow 26 rejects an input variable in the publishDir path (review D14).
+    publishDir(params.fastqc_dir, mode: 'copy', saveAs: { fn -> "${sampleID}/${fn}" })
     conda "${params.fastqc_env}"
     errorStrategy 'retry'
     maxRetries 3
