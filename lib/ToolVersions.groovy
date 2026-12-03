@@ -38,6 +38,17 @@ class ToolVersions {
                "'${env}' '${task.process}' \"\$(dirname \"\$0\")/.tool_versions.tsv\" ${tools} || exit \$?"
     }
 
+    /**
+     * The same record for tools a task runs from a second environment it puts first on PATH:
+     * checked against that environment's spec and must resolve inside PREFIX. humann3 runs bowtie2
+     * and DIAMOND from humann_aligners_env (review D07, D10). Appends to the task's record.
+     */
+    static String recordFrom(task, params, String envSpec, String prefix, String tools) {
+        def mode = (task.ext?.tool_version_check ?: params.tool_version_check).toString()
+        return "CONDA_PREFIX=\"${prefix}\" bash \"${params.scripts}/record_tool_versions.sh\" ${mode} " +
+               "'${envSpec}' '${task.process}' \"\$(dirname \"\$0\")/.tool_versions.tsv\" ${tools} || exit \$?"
+    }
+
     /** null when valid, else the message main.nf fails with. */
     static String validate(Object mode) {
         def value = mode?.toString()

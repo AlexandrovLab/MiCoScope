@@ -236,7 +236,9 @@ if [[ "$SPEC_KIND" == prefix && -n "$PREFIX" ]]; then
     [[ -n "$want" && "$want" != "$have" ]] && WRONG_PREFIX=1
 fi
 
-printf 'process\ttool\tpackage\tstatus\tversion\tpinned\tpath\tconda_prefix\tenv\traw\tattempts\tread_exit\tcheck\n' > "$OUT"
+# A task whose tools come from two environments (humann3: humann3_env plus humann_aligners_env)
+# calls this once per environment; the second call appends to the same record.
+[[ -s "$OUT" ]] || printf 'process\ttool\tpackage\tstatus\tversion\tpinned\tpath\tconda_prefix\tenv\traw\tattempts\tread_exit\tcheck\n' > "$OUT"
 
 problems=()
 for entry in "$@"; do

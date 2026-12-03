@@ -1,0 +1,13 @@
+# The bowtie2 and DIAMOND that HUMAnN (and the MetaPhlAn it calls) run (review D07, D10).
+# The bioconda humann 3.9 package (builds _0 and _2) ships its own bowtie2 2.2.3 and diamond
+# 2.0.15 in bin/, which overwrite the pinned bowtie2/diamond in humann3_env when conda links it.
+# This environment holds only the pinned pair; the humann3 task puts its bin/ first on PATH.
+# The exact build is conda_envs/lock/humann_aligners_env.linux-64.txt; this file is its source.
+name: humann_aligners_env
+channels:
+  - conda-forge
+  - bioconda
+  - nodefaults
+dependencies:
+  - bowtie2=2.5.5=h63e9258_2
+  - diamond=2.1.12=h13889ed_3

@@ -157,6 +157,7 @@ Paths and values are validated before the first task runs. The run-mode guides i
 | `--metaphlan41_env` | `conda_envs/lock/metaphlan4_env.linux-64.txt` | MetaPhlAn 4.1.1 (vJun23-era databases) |
 | `--metaphlan42_env` | `conda_envs/lock/metaphlan42_env.linux-64.txt` | MetaPhlAn 4.2.6 (vJan26 and newer); the binary prints 4.2.5 (scripts/tool_version_aliases.tsv). Peak memory 41.6 GB on vJan26 |
 | `--humann3_env` | `conda_envs/lock/<env>.linux-64.txt` | the locked conda environment for each tool |
+| `--humann_aligners_env` | `conda_envs/lock/humann_aligners_env.linux-64.txt` | bowtie2 2.5.5 and DIAMOND 2.1.12 for HUMAnN, put first on PATH in the humann3 task: the humann 3.9 package bundles bowtie2 2.2.3 and DIAMOND 2.0.15, which overwrite the pinned ones inside humann3_env |
 | `--decontam_env` | `conda_envs/lock/<env>.linux-64.txt` | the locked conda environment for each tool |
 | `--validation_env` | `conda_envs/lock/<env>.linux-64.txt` | the locked conda environment for each tool |
 | `--batch_corr_env` | the batch lockfile with the repository's local channel (built by Nextflow) | optional: a pre-built prefix instead, e.g. from `scripts/setup_batch_env.sh` |

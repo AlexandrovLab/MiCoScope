@@ -1,5 +1,25 @@
 nextflow.enable.dsl=2
 
+// The bioconda humann 3.9 package ships its own bowtie2 2.2.3 and diamond 2.0.15 in bin/, and they
+// overwrite the pinned bowtie2/diamond when conda links humann3_env (found 1 Dec 2026 by the
+// tool-version check on public data). This task builds humann_aligners_env, which holds only the
+// pinned pair, once per run and reports its prefix; humann3 puts that bin/ first on PATH, so
+// HUMAnN, the MetaPhlAn it may call, and the version check all see the pinned binaries.
+// The prefix lives in the shared conda cache, which every task already reads its env from.
+process humann_aligners {
+    tag 'bowtie2+diamond'
+    conda "${params.humann_aligners_env}"
+
+    output:
+    stdout
+
+    script:
+    """
+    ${ToolVersions.record(task, params, 'bowtie2 diamond')}
+    printf '%s' "\$CONDA_PREFIX"
+    """
+}
+
 process humann3 {
     label 'per_sample'   // --sample_failure_strategy
     tag "${sampleID}"
@@ -20,6 +40,8 @@ process humann3 {
     // input, so editing a script or swapping a reference invalidates -resume for exactly the
     // dependent tasks; embedding it in the script text does NOT (verified 2026-09-23).
     val deps
+    // humann_aligners_env's prefix (process humann_aligners).
+    val aligners
     output:
     tuple path("*_genefamilies.tsv"),
           path("*_pathabundance.tsv"),
@@ -33,7 +55,9 @@ process humann3 {
     def profile_arg = taxonomic_profile ? "--taxonomic-profile \"${taxonomic_profile}\"" : ""
 
     """
-    ${ToolVersions.record(task, params, 'humann metaphlan bowtie2 diamond')}
+    export PATH="${aligners}/bin:\$PATH"
+    ${ToolVersions.record(task, params, 'humann metaphlan')}
+    ${ToolVersions.recordFrom(task, params, params.humann_aligners_env, aligners, 'bowtie2 diamond')}
     out1="${SAMPLE_NAME}_genefamilies.tsv"
     out2="${SAMPLE_NAME}_pathabundance.tsv"
     out3="${SAMPLE_NAME}_pathcoverage.tsv"

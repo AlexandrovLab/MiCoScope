@@ -274,6 +274,8 @@ params.metaphlan4_env = "auto"
 params.metaphlan41_env = "${projectDir}/conda_envs/lock/metaphlan4_env.linux-64.txt"
 params.metaphlan42_env = "${projectDir}/conda_envs/lock/metaphlan42_env.linux-64.txt"
 params.humann3_env = "${projectDir}/conda_envs/lock/humann3_env.linux-64.txt"
+// bowtie2 + DIAMOND for HUMAnN, first on PATH in humann3 (the humann package bundles older copies).
+params.humann_aligners_env = "${projectDir}/conda_envs/lock/humann_aligners_env.linux-64.txt"
 params.decontam_env = "${projectDir}/conda_envs/lock/decontam_env.linux-64.txt"
 params.validation_env = "${projectDir}/conda_envs/lock/validation_env.linux-64.txt"
 // Batch correction: Nextflow builds this env from the lockfile like the others. ConQuR and cqrReg,
@@ -316,7 +318,7 @@ include { lowAsSurvival } from './Modules/low_as_survival.nf'
 include { Bracken } from './Modules/Bracken.nf'
 include { metaphlan4; metaphlan4_humann } from './Modules/metaphlan4.nf'
 include { process_metaphlan; process_bracken; consensus_taxa } from './Modules/preprocess_taxa.nf'
-include { humann3; merge_humann3 } from './Modules/humann3.nf'
+include { humann_aligners; humann3; merge_humann3 } from './Modules/humann3.nf'
 
 // Preprocessing modules (optional)
 include { Decontamination; aggregateDecontaminatedSpecies } from './Modules/decontamination.nf'
@@ -1177,7 +1179,9 @@ workflow {
                         "--consensus_min_reads (${params.consensus_min_reads}); no functional profiles will be produced."
                 }
 
-                humann3(HUMANN3_INPUT, depsOf([], [params.humann3_nucleotide_db, params.humann3_protein_db, Mpa.humannDbDir(params)])).set { HUMANN3_OUT }
+                def humannAligners = humann_aligners().map { it.trim() }.first()
+                humann3(HUMANN3_INPUT, depsOf([], [params.humann3_nucleotide_db, params.humann3_protein_db, Mpa.humannDbDir(params)]),
+                        humannAligners).set { HUMANN3_OUT }
 
                 // Collect per-sample outputs for merging
                 HUMANN3_OUT.multiMap { genefamilies, pathabundance, pathcoverage ->

@@ -126,7 +126,7 @@ class RunRecord {
         if (classification) {
             names.addAll(['krakenuniq_bracken_env', 'metaphlan4_env'])
             if (!flags.skip_consensus) names << 'consensus_taxa_env'
-            if (!flags.skip_humann3)   names << 'humann3_env'
+            if (!flags.skip_humann3)   names.addAll(['humann3_env', 'humann_aligners_env'])
             if (flags.run_alignment_validation) names << 'validation_env'
         }
         if (decontam) names << 'decontam_env'

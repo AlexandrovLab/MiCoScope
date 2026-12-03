@@ -2,6 +2,14 @@
 
 Not yet released; these are the changes since the last tagged state of `main`.
 
+- **HUMAnN runs the pinned bowtie2 2.5.5 and DIAMOND 2.1.12 (reviews D07, D10); changes HUMAnN runs only.**
+  The bioconda humann 3.9 package ships its own bowtie2 2.2.3 and DIAMOND 2.0.15, which overwrote
+  the pinned copies inside humann3_env, so earlier HUMAnN runs used the bundled pair. Found by the
+  tool-version check on a public-data run (1 Dec). The pinned pair now comes from a separate
+  `humann_aligners_env`, first on PATH in the humann3 task; the check verifies both environments.
+- **Nextflow 26.10.7 supported (review D14).** The integration suite passes under the previous pin and
+  26.10.7 (189/189 each) after the FastQC per-sample folder moved to `saveAs`.
+
 - **The HUMAnN-only MetaPhlAn profile uses vJun23_202403 (review D04); changes only HUMAnN runs.**
   `--metaphlan_db_vjun23` on TSCC moves from mpa_vJun23_CHOCOPhlAnSGB_202307 to the 202403 release,
   the same vJun23 generation (HUMAnN 3.9 accepts it) with corrected taxonomy assignments. Main
