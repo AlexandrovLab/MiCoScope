@@ -51,7 +51,7 @@ d <- decide_correction(0.1, c(phase1 = 0.05), baseline_p = NaN)
 test("R03 NaN baseline p is not evaluable", stopifnot(d$decision == "uncorrected_not_evaluable"))
 d <- decide_correction(0.1, c(phase1 = -0.03, phase3 = 0.02), baseline_p = 0.01)
 test("R03 negative candidate R2 never wins over a valid one",
-     stopifnot(d$decision == "corrected", d$choice == "phase3", grepl("not interpretable (negative R2): phase1", d$reason, fixed = TRUE)))
+     stopifnot(d$decision == "corrected", d$choice == "phase3", grepl("not interpretable (negative R2, batch term significant or p missing): phase1", d$reason, fixed = TRUE)))
 d <- decide_correction(0.1, c(phase1 = -0.03), baseline_p = 0.01)
 test("R03 only a negative candidate keeps the uncorrected table",
      stopifnot(d$decision == "uncorrected_no_improvement", is.na(d$choice)))
@@ -133,22 +133,23 @@ capture.output(r <- run_auto_phase(tab40, meta40, "batch", "age", tempdir(), 0.2
 test("R03 baseline gate re-assessed after the mode change (re-evaluated p = 0.4)",
      stopifnot(r$decision == "uncorrected_no_batch_effect", grepl("evaluation mode terms_batch_last", r$decision_reason)))
 
-# Review R03: a negative marginal R2 (batch removed) triggers re-evaluation in terms_batch_last, where R2 >= 0.
+# Review R03: a negative R2 whose batch term is not significant means no batch variance is left (ranked as 0).
+d <- decide_correction(0.2752, c(phase1 = -0.0061), baseline_p = 0.001, candidates_p = c(phase1 = 0.998))
+test("R03 negative R2 with non-significant batch term is ranked as 0 and recorded",
+     stopifnot(d$decision == "corrected", d$choice == "phase1",
+               grepl("negative R2 with non-significant batch term ranked as 0 (phase1 p = 0.998)", d$reason, fixed = TRUE)))
+d <- decide_correction(0.1, c(phase1 = -0.03, phase3 = 0.02), baseline_p = 0.01, candidates_p = c(phase1 = 0.01, phase3 = 0.2))
+test("R03 negative R2 with a significant batch term is refused",
+     stopifnot(d$choice == "phase3", grepl("batch term significant or p missing): phase1", d$reason, fixed = TRUE)))
 mode_calls <- 0L
 evaluate_batch_effect <<- function(data, meta, batch_col, covariates, mode = NULL) {
-  if (identical(mode, "terms_batch_last")) {
-    v <- if (all(data == 1L)) 0.27 else 0.004
-    return(list(batch_r2 = v, batch_p = if (all(data == 1L)) 0.001 else 0.99, covariate_r2 = 0.1,
-                mode = "terms_batch_last", full_result = NULL))
-  }
   mode_calls <<- mode_calls + 1L
-  list(batch_r2 = c(0.2752, -0.0061)[mode_calls], batch_p = c(0.001, 0.994)[mode_calls], covariate_r2 = 0.1,
+  list(batch_r2 = c(0.2752, -0.0061)[mode_calls], batch_p = c(0.001, 0.998)[mode_calls], covariate_r2 = 0.1,
        mode = "margin", full_result = NULL)
 }
 capture.output(r <- run_auto_phase(tab40, meta40, "batch", "age", tempdir(), 0.25))
-test("R03 negative marginal R2 is re-evaluated in terms_batch_last, then compared",
-     stopifnot(r$decision == "corrected", r$phase_used == 1, r$final_r2 == 0.004,
-               grepl("negative batch R2 under margin (phase1=-0.0061)", r$decision_reason, fixed = TRUE)))
+test("R03 integration-fixture case: phase 1 R2 -0.0061 (p 0.998) is corrected",
+     stopifnot(r$decision == "corrected", r$phase_used == 1, grepl("ranked as 0", r$decision_reason)))
 
 # ---------------------------------------------------------------- correction cohort: controls and mixed types
 set.seed(1)

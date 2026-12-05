@@ -249,24 +249,14 @@ evaluate_batch_effect <- function(data, meta, batch_col, covariates, mode = NULL
 r2_metric <- function(e) sprintf("PERMANOVA batch R2, evaluation mode %s",
                                  if (is.null(e$mode) || is.na(e$mode)) "margin" else as.character(e$mode))
 
-# One PERMANOVA mode for the baseline and every candidate, with interpretable R2 (review R03). Re-evaluates
-# all of them with terms_batch_last (batch entered last, sequential sums of squares: R2 >= 0) when the
-# modes differ OR any batch R2 is negative: a marginal R2 below zero (e.g. -0.006 once ConQuR removed the
-# batch effect) is not comparable with the others, and decide_correction() would refuse it. The
-# re-evaluated baseline carries its own p, so the significance gate is applied again afterwards.
 align_eval_modes <- function(evals, tables, meta, batch_col, covariates) {
   modes <- vapply(evals, function(e) if (is.null(e$mode)) NA_character_ else as.character(e$mode), character(1))
-  r2 <- vapply(evals, function(e) if (is.null(e$batch_r2)) NA_real_ else as.numeric(e$batch_r2), numeric(1))
-  negative <- names(r2)[!is.na(r2) & r2 < 0]
-  mixed <- length(unique(modes)) > 1L
-  if (!mixed && (!length(negative) || all(modes == "terms_batch_last", na.rm = TRUE)))
-    return(list(evals = evals, note = ""))
-  why <- c(if (mixed) paste0("modes differed (", paste(names(modes), modes, sep = "=", collapse = ", "), ")"),
-           if (length(negative)) paste0("negative batch R2 under ", paste(unique(modes[negative]), collapse = "/"),
-                                        " (", paste(negative, sprintf("%.4f", r2[negative]), sep = "=", collapse = ", "), ")"))
-  cat("NOTE:", paste(why, collapse = "; "), "; re-evaluating all with terms_batch_last\n")
+  if (length(unique(modes)) <= 1L) return(list(evals = evals, note = ""))
+  cat("NOTE: PERMANOVA modes differ (", paste(names(modes), modes, sep = "=", collapse = ", "),
+      "); re-evaluating all with terms_batch_last\n")
   evals <- lapply(tables, function(t) evaluate_batch_effect(t, meta, batch_col, covariates, mode = "terms_batch_last"))
-  list(evals = evals, note = paste0("; all candidates re-evaluated with terms_batch_last because ", paste(why, collapse = " and ")))
+  list(evals = evals, note = paste0("; all candidates re-evaluated with terms_batch_last because modes differed (",
+                                    paste(names(modes), modes, sep = "=", collapse = ", "), ")"))
 }
 
 # ---------- Run single phase --------------------------------------------------
@@ -442,7 +432,8 @@ run_vanilla_conqur <- function(tab_raw, meta, batch_col, covars, corr_dir) {
     cat(sprintf("After:  Batch R2 = %.4f\n", post_eval$batch_r2))
     cat(sprintf("Reduction: %.1f%%\n", report_reduction_percent(baseline$batch_r2, baseline$batch_r2 - delta_r2)))
     d <- decide_correction(baseline$batch_r2, c(vanilla = post_eval$batch_r2),
-                           baseline_p = baseline$batch_p, metric = r2_metric(baseline))
+                           baseline_p = baseline$batch_p, metric = r2_metric(baseline),
+                           candidates_p = c(vanilla = post_eval$batch_p))
     if (d$decision != "corrected") return(uncorrected_by_decision(tab, baseline$batch_r2, d, elapsed))
 
     return(list(
@@ -587,7 +578,8 @@ run_auto_phase <- function(tab_raw, meta, batch_col, covars,
       success = TRUE
     )
     d <- decide_correction(baseline$batch_r2, c(phase1 = phase1_eval$batch_r2), r2_threshold,
-                           baseline_p = baseline$batch_p, metric = r2_metric(baseline))
+                           baseline_p = baseline$batch_p, metric = r2_metric(baseline),
+                           candidates_p = c(phase1 = phase1_eval$batch_p))
     final_result$decision <- d$decision; final_result$decision_reason <- paste0(d$reason, mode_note)
     
   } else {
@@ -612,7 +604,8 @@ run_auto_phase <- function(tab_raw, meta, batch_col, covars,
     
     if (!phase3_result$success) {
       d <- decide_correction(baseline$batch_r2, c(phase1 = phase1_eval$batch_r2), r2_threshold,
-                           baseline_p = baseline$batch_p, metric = r2_metric(baseline))
+                           baseline_p = baseline$batch_p, metric = r2_metric(baseline),
+                           candidates_p = c(phase1 = phase1_eval$batch_p))
       if (d$decision != "corrected") {
         final_result <- uncorrected_by_decision(tab, baseline$batch_r2, d, phase1_result$elapsed)
         final_result$note <- "Phase 3 failed; Phase 1 did not improve"
@@ -658,7 +651,8 @@ run_auto_phase <- function(tab_raw, meta, batch_col, covars,
       
       # Compare and select: neither NA nor a candidate worse than the baseline can be chosen.
       d <- decide_correction(baseline$batch_r2, c(phase1 = phase1_eval$batch_r2, phase3 = phase3_eval$batch_r2), r2_threshold,
-                             baseline_p = baseline$batch_p, metric = r2_metric(baseline))
+                             baseline_p = baseline$batch_p, metric = r2_metric(baseline),
+                             candidates_p = c(phase1 = phase1_eval$batch_p, phase3 = phase3_eval$batch_p))
       d$reason <- paste0(d$reason, mode_note)
       if (d$decision != "corrected") {
         final_result <- uncorrected_by_decision(tab, baseline$batch_r2, d, phase1_result$elapsed + phase3_result$elapsed)

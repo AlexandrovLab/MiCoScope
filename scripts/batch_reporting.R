@@ -40,11 +40,13 @@ report_reduction_percent <- function(baseline, final) quality_summary(baseline, 
 #   p < alpha (review R03): a missing p is not evaluable, p >= alpha is no measurable batch effect.
 #   Every caller passes the p of the baseline as (re-)evaluated in the mode the candidates use, so the
 #   gate is re-assessed after align_eval_modes() changes the mode.
-#   Candidates must be interpretable: a negative R2 (possible under margin/terms PERMANOVA) is not a
-#   larger reduction, it is not comparable, and is never selected (review R03).
+#   Candidates must be interpretable (review R03). With Bray-Curtis (non-Euclidean) a PERMANOVA R2 can be
+#   negative in any mode. A negative R2 whose batch term is NOT significant (candidates_p >= alpha) means
+#   no batch variance is left: it is ranked as 0 and recorded. A negative R2 with a significant or
+#   missing p is not interpretable and never selected.
 #   metric: what R2 is (PERMANOVA term, evaluation mode); it is recorded in every reason.
 decide_correction <- function(baseline, candidates, threshold = 0.25, baseline_p = NA_real_, alpha = 0.05,
-                              metric = "PERMANOVA batch R2") {
+                              metric = "PERMANOVA batch R2", candidates_p = NULL) {
   finite <- function(x) length(x) == 1L && !is.na(x) && is.finite(x)
   out <- function(choice, decision, reason)
     list(choice = choice, decision = decision, reason = paste0(reason, " [metric: ", metric, "]"), metric = metric)
@@ -64,10 +66,16 @@ decide_correction <- function(baseline, candidates, threshold = 0.25, baseline_p
   ok <- vapply(candidates, finite, logical(1))
   skipped <- names(candidates)[!ok]
   negative <- names(candidates)[ok & candidates < 0]
-  ok <- ok & !(names(candidates) %in% negative)
+  p_of <- function(n) if (!is.null(candidates_p) && n %in% names(candidates_p)) candidates_p[[n]] else NA_real_
+  zeroed <- Filter(function(n) finite(p_of(n)) && p_of(n) >= alpha, negative)
+  refused <- setdiff(negative, zeroed)
+  for (n in zeroed) candidates[[n]] <- 0
+  ok <- ok & !(names(candidates) %in% refused)
   note <- paste0(if (length(skipped)) paste0("; not evaluable: ", paste(skipped, collapse = ", ")) else "",
-                 if (length(negative)) paste0("; not interpretable (negative R2): ",
-                                              paste(negative, collapse = ", ")) else "")
+                 if (length(zeroed)) paste0("; negative R2 with non-significant batch term ranked as 0 (",
+                   paste(sprintf("%s p = %g", zeroed, vapply(zeroed, p_of, numeric(1))), collapse = ", "), ")") else "",
+                 if (length(refused)) paste0("; not interpretable (negative R2, batch term significant or p missing): ",
+                                             paste(refused, collapse = ", ")) else "")
   usable <- candidates[ok & candidates < baseline]
   if (!length(usable))
     return(out(NA_character_, "uncorrected_no_improvement",

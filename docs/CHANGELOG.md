@@ -21,7 +21,9 @@ Not yet released; these are the changes since the last tagged state of `main`.
 
 - **Batch correction needs a valid significance gate and interpretable R² (review R03); can change
   batch-correction decisions.** A missing baseline p no longer lets correction proceed (it is
-  `uncorrected_not_evaluable`); a candidate with a negative R² is never selected; every decision passes
+  `uncorrected_not_evaluable`); a negative candidate R² (possible with Bray-Curtis in any PERMANOVA mode)
+  is ranked as 0 only when its batch term is not significant (no batch variance left), and is never selected
+  otherwise; every decision passes
   the baseline p as re-evaluated in the candidates' PERMANOVA mode, so the gate is re-checked after a
   mode change; the reason in `BATCH_CORRECTION_STATUS.tsv` names the metric used.
 
