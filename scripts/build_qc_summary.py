@@ -786,7 +786,10 @@ def build(inputs: Path, min_reads: int, stages: list[str] | None = None,
     # Decontamination and batch correction also CREATE rows, so a run that starts at either
     # stage still gets one row per analysed sample. A metadata-only decontam row does not.
     decontam_output = None   # samples decontamination passed on (final_status included)
-    for path in sorted(inputs.rglob("*sample_validation.tsv")):
+    # <prefix>.decontam_report/ (report evidence for the cohort report) holds a copy of the same
+    # sample_validation.tsv; it is not a second decontamination result.
+    for path in sorted(p for p in inputs.rglob("*sample_validation.tsv")
+                       if not any(part.endswith(".decontam_report") for part in p.relative_to(inputs).parts[:-1])):
         if decontam_output is not None:
             raise ValueError("More than one decontamination sample_validation.tsv reached the QC summary")
         decontam_output = set()
