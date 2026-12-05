@@ -2,6 +2,9 @@
 
 Not yet released; these are the changes since the last tagged state of `main`.
 
+- **`--save_intermediates true` also keeps KrakenUniq's per-read assignments** (`<sample>.krakenuniq.output.txt.gz`
+  under `BRACKEN/`): the classified-reads file carries no taxid. Default runs are unchanged.
+
 - **Decontamination reports what was tested per taxon and batch, and combined p-values (reviews S14,
   S15).** New `contamination_status.tsv` (taxon x batch: flagged / evaluated_not_flagged / unevaluable /
   absent / not_evaluated, for the output taxa) and `contamination_status_summary.tsv` (share of retained

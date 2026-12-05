@@ -31,6 +31,9 @@ process Bracken {
       path("*.bracken.*.mpa.krakenreport.txt"), emit: reports
     tuple val(sampleID), path("*.bracken_read_length.tsv"), emit: read_length
     tuple val(sampleID), path("*.metaphlan.fastq.gz"), emit: metaphlan_reads, optional: true
+    // KrakenUniq's per-read assignments (C/U, read, taxid), only under --save_intermediates: the
+    // classified reads file carries no taxid, and the release experiment's #43 check needs them.
+    path("*.krakenuniq.output.txt.gz"), emit: per_read, optional: true
 
     script:
 
@@ -65,6 +68,7 @@ process Bracken {
 
     krakenuniq --db "${params.kraken_db}" --threads ${task.cpus} --report-file \${REPORT} --output \${OUTPUT} \
         --classified-out \${CLASSIFIED_FASTA} --unclassified-out \${UNCLASSIFIED_FASTA} "${SAMPLE_NAME}.trimmed.fastq"
+    ${params.save_intermediates.toString() == 'true' ? 'gzip -c "\${OUTPUT}" > "\${OUTPUT}.gz"' : ''}
 
     # Bracken read length (2026-10-26; pksProfiler c6599c8 measures it per sample too). Bracken's
     # re-estimation uses a kmer distribution built for one read length; a fixed 50 was applied to
