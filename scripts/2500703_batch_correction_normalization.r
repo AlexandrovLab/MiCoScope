@@ -249,14 +249,24 @@ evaluate_batch_effect <- function(data, meta, batch_col, covariates, mode = NULL
 r2_metric <- function(e) sprintf("PERMANOVA batch R2, evaluation mode %s",
                                  if (is.null(e$mode) || is.na(e$mode)) "margin" else as.character(e$mode))
 
+# One PERMANOVA mode for the baseline and every candidate, with interpretable R2 (review R03). Re-evaluates
+# all of them with terms_batch_last (batch entered last, sequential sums of squares: R2 >= 0) when the
+# modes differ OR any batch R2 is negative: a marginal R2 below zero (e.g. -0.006 once ConQuR removed the
+# batch effect) is not comparable with the others, and decide_correction() would refuse it. The
+# re-evaluated baseline carries its own p, so the significance gate is applied again afterwards.
 align_eval_modes <- function(evals, tables, meta, batch_col, covariates) {
   modes <- vapply(evals, function(e) if (is.null(e$mode)) NA_character_ else as.character(e$mode), character(1))
-  if (length(unique(modes)) <= 1L) return(list(evals = evals, note = ""))
-  cat("NOTE: PERMANOVA modes differ (", paste(names(modes), modes, sep = "=", collapse = ", "),
-      "); re-evaluating all with terms_batch_last\n")
+  r2 <- vapply(evals, function(e) if (is.null(e$batch_r2)) NA_real_ else as.numeric(e$batch_r2), numeric(1))
+  negative <- names(r2)[!is.na(r2) & r2 < 0]
+  mixed <- length(unique(modes)) > 1L
+  if (!mixed && (!length(negative) || all(modes == "terms_batch_last", na.rm = TRUE)))
+    return(list(evals = evals, note = ""))
+  why <- c(if (mixed) paste0("modes differed (", paste(names(modes), modes, sep = "=", collapse = ", "), ")"),
+           if (length(negative)) paste0("negative batch R2 under ", paste(unique(modes[negative]), collapse = "/"),
+                                        " (", paste(negative, sprintf("%.4f", r2[negative]), sep = "=", collapse = ", "), ")"))
+  cat("NOTE:", paste(why, collapse = "; "), "; re-evaluating all with terms_batch_last\n")
   evals <- lapply(tables, function(t) evaluate_batch_effect(t, meta, batch_col, covariates, mode = "terms_batch_last"))
-  list(evals = evals, note = paste0("; all candidates re-evaluated with terms_batch_last because modes differed (",
-                                    paste(names(modes), modes, sep = "=", collapse = ", "), ")"))
+  list(evals = evals, note = paste0("; all candidates re-evaluated with terms_batch_last because ", paste(why, collapse = " and ")))
 }
 
 # ---------- Run single phase --------------------------------------------------

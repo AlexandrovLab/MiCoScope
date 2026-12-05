@@ -44,6 +44,6 @@ process FASTQC {
     set -euo pipefail
     ${ToolVersions.record(task, params, 'fastqc')}
     ${linkCmds}
-    fastqc -t ${task.cpus} -o ./ ${inputs}
+    fastqc -t ${task.cpus} --outdir ./ ${inputs}
     """
 }
