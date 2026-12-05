@@ -286,6 +286,10 @@ process applyValidationMask {
     path("validation_stats.all.tsv")
     path("validation_mask_report.tsv"), emit: report
     path("alignment_validation_status.tsv"), emit: status
+    // Reviews S03-S05: species-level evidence only (NA = not established), status shares, group totals.
+    path("validated.high_confidence.species.tsv"), emit: high_confidence
+    path("validation_status_summary.tsv"), emit: status_summary
+    path("validated.group_resolved.tsv"), emit: group_resolved
 
     script:
     def groups_arg = groups ? "--groups \"${groups}\"" : ""

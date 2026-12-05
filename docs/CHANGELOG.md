@@ -2,6 +2,12 @@
 
 Not yet released; these are the changes since the last tagged state of `main`.
 
+- **Validation adds a high-confidence species table, a status summary and a group-resolved table
+  (reviews S03, S04, S05).** The main validated table is unchanged. The high-confidence table keeps a
+  count only where the species itself validated and is not low-support (`NA` otherwise, `0` only for no
+  reads); group-level evidence never becomes a species call and is reported per group instead.
+  Old #3 (10,000 estimated, ~20 aligned) is disclosed, not fixed: the main table keeps the estimate.
+
 - **Alignment validation requires 90% query coverage (review S02); changes validation results.**
   Identity (1 - NM / aligned columns) ignored clipped bases, so a 60-base perfect local match on a
   150-base read (40% of it) scored above a full-length read with 2 mismatches. Every alignment,

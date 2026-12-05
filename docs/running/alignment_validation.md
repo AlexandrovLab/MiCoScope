@@ -129,7 +129,23 @@ Fractions must be in [0, 1] and counts positive integers; both are checked at la
 list), `validation_stats.all.tsv` (every statistic per sample x species), `validation_matrix.tsv`
 (the status grid), `validated.species.tsv` and `validated.genus.tsv` (the masked tables that go to
 decontamination), `validation_mask_report.tsv` (per species: samples validated, failed and insufficient,
-and reads removed; also shown in the cohort report), `decontam_species_vs_genus.tsv`, and `per_sample/` with each batch's statistics. The
+and reads removed; also shown in the cohort report), `decontam_species_vs_genus.tsv`, and `per_sample/` with each batch's statistics
+(and `<sample>.validation_alignment_qc.tsv`: alignments rejected for low query coverage).
+
+**What the counts mean (reviews S03-S05).** `validated.species.tsv` keeps Bracken's estimate for every
+status except `failed` and `unsupported`: an estimate is provisional, and alignment support does not
+validate abundance (a 10,000-read estimate backed by ~20 alignments keeps its 10,000 and is flagged
+`low_support_flag=yes`). Three tables sit beside it:
+- `validated.high_confidence.species.tsv`: the count only where the species itself validated and is not
+  low-support; `NA` where it had reads but no such evidence (group-level only, a predefined group,
+  insufficient, not in the reference, failed); `0` only where it had no reads. Treat `NA` as unknown,
+  never as absence.
+- `validation_status_summary.tsv`: how many sample x species cells, and how many Bracken reads, carry
+  each status.
+- `validated.group_resolved.tsv`: one row per group (predefined, e.g. E. coli + Shigella, and ANI
+  groups), the members' counts summed once where the group validated. Group evidence establishes the
+  group, not which member is present; `spans_genera` marks groups such as E. coli + Shigella.
+ The
 reference itself, with `validation_reference_manifest.tsv` and `missing_species.tsv`, is in the
 cache folder. Before alignment, the pipeline checks that the genome manifest, contig labels and
 index dictionary agree. Automatic cache hits require `validation_reference_receipt.json` with

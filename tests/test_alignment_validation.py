@@ -656,3 +656,65 @@ class QueryCoverage(unittest.TestCase):
         self.assertEqual(int(stats["Gen_a"]["supporting_reads"]), 30)    # the partial human hit no longer wins
         self.assertEqual(qc["alignments_rejected_query_cov"], "30")
         self.assertEqual(qc["reads_all_alignments_rejected"], "0")
+
+
+class ConfidenceTables(unittest.TestCase):
+    """Reviews S03, S04, S05: estimates kept as provisional; high-confidence and group-resolved tables."""
+
+    def run_mask(self, table, stats, groups=None):
+        d = tempfile.mkdtemp()
+        open(f"{d}/table.tsv", "w").write(table)
+        files = []
+        cols = "sample\ttaxon\tstatus\tlow_support_flag\tani_group\tgroup_status\n"
+        for sample, rows in stats.items():
+            files.append(f"{d}/{sample}.validation_stats.tsv")
+            open(files[-1], "w").write(cols + "".join("\t".join([sample, *r]) + "\n" for r in rows))
+        extra = []
+        if groups:
+            open(f"{d}/groups.tsv", "w").write(groups); extra = ["--groups", f"{d}/groups.tsv"]
+        r = subprocess.run([sys.executable, str(S / "apply_validation_mask.py"), "--species_table", f"{d}/table.tsv",
+                            "--stats", *files, "--out_dir", d, *extra], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        read = lambda name, key: {row[key]: row for row in csv.DictReader(open(f"{d}/{name}"), delimiter="\t")}
+        return (read("validated.species.tsv", "clade_name"), read("validated.high_confidence.species.tsv", "clade_name"),
+                read("validation_status_summary.tsv", "status"), read("validated.group_resolved.tsv", "group"))
+
+    def test_s03_acceptance_10000_estimated_20_aligned(self):
+        # Ludmil's open #3 case: Bracken 10,000, ~20 supporting alignments -> insufficient, low support.
+        main, high, summary, _ = self.run_mask(
+            "clade_name\tX\nd__B|g__Gen|s__Gen a\t10000\nd__B|g__Gen|s__Gen b\t900\n",
+            {"X": [("Gen_a", "insufficient", "yes", "NA", "NA"), ("Gen_b", "validated", "no", "NA", "NA")]})
+        self.assertEqual(main["d__B|g__Gen|s__Gen a"]["X"], "10000")    # main table keeps it (provisional, #3 open)
+        self.assertEqual(high["d__B|g__Gen|s__Gen a"]["X"], "NA")       # not established, not zero
+        self.assertEqual(high["d__B|g__Gen|s__Gen b"]["X"], "900")
+        self.assertEqual(summary["insufficient"]["bracken_reads"], "10000")
+        self.assertEqual(summary["validated"]["cells"], "1")
+
+    def test_s04_na_versus_zero_and_low_support(self):
+        main, high, summary, _ = self.run_mask(
+            "clade_name\tX\tY\nd__B|g__Gen|s__Gen a\t50\t0\nd__B|g__Gen|s__Gen b\t5000\t40\nd__B|g__Oth|s__Oth c\t30\t30\n",
+            {"X": [("Gen_a", "not_in_reference", "no", "NA", "NA"), ("Gen_b", "validated", "yes", "NA", "NA"),
+                   ("Oth_c", "failed", "no", "NA", "NA")],
+             "Y": [("Gen_b", "validated", "no", "NA", "NA"), ("Oth_c", "unsupported", "no", "NA", "NA")]})
+        self.assertEqual((high["d__B|g__Gen|s__Gen a"]["X"], high["d__B|g__Gen|s__Gen a"]["Y"]), ("NA", "0"))
+        self.assertEqual((high["d__B|g__Gen|s__Gen b"]["X"], high["d__B|g__Gen|s__Gen b"]["Y"]), ("NA", "40"))
+        self.assertEqual(high["d__B|g__Oth|s__Oth c"]["X"], "NA")          # failed: zeroed in main, NA here
+        self.assertEqual(main["d__B|g__Oth|s__Oth c"]["X"], "0")
+        self.assertEqual(summary["validated_low_support"]["cells"], "1")
+        self.assertEqual(summary["not_in_reference"]["bracken_reads"], "50")
+
+    def test_s05_group_evidence_is_not_a_species_call(self):
+        table = ("clade_name\tX\nd__B|g__Fus|s__Fus nuc\t8000\nd__B|g__Fus|s__Fus ani\t1500\nd__B|g__Fus|s__Fus vin\t500\n"
+                 "d__B|g__Esc|s__Esc coli\t300\nd__B|g__Shi|s__Shi flex\t100\n")
+        stats = {"X": [("Fus_nuc", "validated_group", "no", "FusG", "validated"),
+                       ("Fus_ani", "validated_group", "no", "FusG", "validated"),
+                       ("Fus_vin", "validated_group", "no", "FusG", "validated"),
+                       ("EscShi", "validated", "no", "NA", "NA")]}
+        main, high, _, grp = self.run_mask(table, stats, groups="group\tmember\nEscShi\tEsc coli\nEscShi\tShi flex\n")
+        for sp in ("s__Fus nuc", "s__Fus ani", "s__Fus vin"):
+            self.assertEqual(high[f"d__B|g__Fus|{sp}"]["X"], "NA")          # group-only: no species call
+        self.assertEqual(main["d__B|g__Fus|s__Fus nuc"]["X"], "8000")       # provisional estimate kept
+        self.assertEqual(grp["FusG"]["X"], "10000")                         # counted once, as the group
+        self.assertEqual(grp["FusG"]["spans_genera"], "no")
+        self.assertEqual(high["d__B|g__Esc|s__Esc coli"]["X"], "NA")       # predefined pooled group: not a species
+        self.assertEqual((grp["EscShi"]["X"], grp["EscShi"]["kind"], grp["EscShi"]["spans_genera"]), ("400", "predefined", "yes"))

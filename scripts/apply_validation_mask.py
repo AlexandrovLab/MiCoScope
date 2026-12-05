@@ -13,6 +13,16 @@ Outputs:
   validation_matrix.tsv       species x sample status
   validation_stats.all.tsv    every sample's stats, concatenated
   validation_mask_report.tsv  per species: samples validated / failed / insufficient, reads removed
+  validated.high_confidence.species.tsv  (reviews S03, S04, S05) the count only where the species ITSELF
+                              validated and is not low_support_flag=yes; NA where it had reads but no such
+                              evidence (validated_group, a predefined group, insufficient,
+                              not_in_reference, low support, failed/unsupported); 0 where it had none.
+                              NA is "not established", never absence. The main table is unchanged.
+  validation_status_summary.tsv  (S04) per status: sample x species cells and Bracken reads, with shares
+  validated.group_resolved.tsv   (S05) one row per group (--groups and ANI groups): the members' Bracken
+                              counts summed once per sample where the GROUP validated (NA where members
+                              had reads but the group did not validate, 0 where none); groups spanning
+                              genera say so. Group evidence never becomes a species call.
 """
 import argparse, collections, glob, os, sys
 
@@ -35,6 +45,8 @@ def main(argv=None):
     samples, table = read_species_table(a.species_table)
 
     status = {}
+    low_support = {}            # (sample, taxon) -> low_support_flag
+    ani_group = {}              # (sample, taxon) -> (ani_group, group_status)
     header = None
     allowed = {"validated", "validated_group", "failed", "unsupported", "insufficient", "not_in_reference"}
     expected = {(s, groups.get(label_of(species_from_clade(t)), label_of(species_from_clade(t))))
@@ -68,6 +80,9 @@ def main(argv=None):
                 if r["sample"] != sample or key not in expected or key in status or r["status"] not in allowed:
                     sys.exit(f"ERROR: missing, duplicate or invalid validation status: {key}")
                 status[key] = r["status"]
+                low_support[key] = r.get("low_support_flag", "NA")
+                if r.get("ani_group") not in (None, "", "NA"):
+                    ani_group[key] = (r["ani_group"], r.get("group_status", "NA"))
                 records.append(line)
     missing = set(samples) - seen_samples
     if missing and not a.no_candidates:
@@ -125,11 +140,87 @@ def main(argv=None):
         out.write("clade_name\t" + "\t".join(f"n_{k}" for k in keys) + "\treads_removed\n")
         for clade, c in report.items():
             out.write(clade + "\t" + "\t".join(str(c[k]) for k in keys) + f"\t{fmt(c['reads_removed'])}\n")
+    write_confidence_tables(a.out_dir, samples, table, groups, status, low_support, ani_group, fmt, write_table)
+
     n_failed = sum(c["failed"] + c["unsupported"] for c in report.values())
     with open(os.path.join(a.out_dir, "alignment_validation_status.tsv"), "w") as out:
         out.write("key\tvalue\nmode\t" + ("skipped_no_candidates" if a.no_candidates else "evaluated") + "\n")
     print(f"masked {n_failed} sample x species cell(s); "
           f"{sum(c['reads_removed'] for c in report.values()):g} Bracken reads removed")
+
+
+def write_confidence_tables(out_dir, samples, table, groups, status, low_support, ani_group, fmt, write_table):
+    """High-confidence species table, per-status summary and group-resolved table (S03, S04, S05)."""
+    def cell(clade, s):
+        species = label_of(species_from_clade(clade))
+        tax = groups.get(species, species)
+        st = "absent" if table[clade][s] == 0 else status.get((s, tax), "unscored")
+        return species, tax, st
+
+    high = {}
+    tally = collections.defaultdict(lambda: [0, 0.0])
+    for clade, counts in table.items():
+        row = {}
+        for s in samples:
+            species, tax, st = cell(clade, s)
+            if st == "absent":
+                row[s] = 0.0
+                continue
+            tally[st][0] += 1
+            tally[st][1] += counts[s]
+            # Species-level evidence only: a predefined group (tax != species) or an ANI-group rescue
+            # (validated_group) establishes the group, not this member (S05).
+            confirmed = st == "validated" and tax == species and low_support.get((s, tax)) != "yes"
+            row[s] = counts[s] if confirmed else "NA"
+        high[clade] = row
+
+    path = os.path.join(out_dir, "validated.high_confidence.species.tsv")
+    with open(path, "w") as out:
+        out.write("clade_name\t" + "\t".join(samples) + "\n")
+        for clade, r in high.items():
+            out.write(clade + "\t" + "\t".join(v if v == "NA" else fmt(v) for v in (r[s] for s in samples)) + "\n")
+
+    cells = sum(c for c, _ in tally.values())
+    reads = sum(r for _, r in tally.values())
+    with open(os.path.join(out_dir, "validation_status_summary.tsv"), "w") as out:
+        out.write("status\tcells\tpct_cells\tbracken_reads\tpct_bracken_reads\tin_high_confidence_table\n")
+        for st in ("validated", "validated_group", "insufficient", "not_in_reference", "failed", "unsupported", "unscored"):
+            c, r = tally.get(st, [0, 0.0])
+            share = lambda x, t: f"{100 * x / t:.2f}" if t else "NA"
+            keep = "yes, unless low_support_flag=yes or a predefined group" if st == "validated" else "no (NA)"
+            out.write(f"{st}\t{c}\t{share(c, cells)}\t{fmt(r)}\t{share(r, reads)}\t{keep}\n")
+        n_low = sum(1 for clade in table for s in samples
+                    if cell(clade, s)[2] == "validated" and low_support.get((s, cell(clade, s)[1])) == "yes")
+        out.write(f"validated_low_support\t{n_low}\tNA\tNA\tNA\tno (NA): validated but low_support_flag=yes\n")
+
+    # Group-resolved: predefined groups (by their label) and ANI groups (from the stats rows).
+    members = collections.defaultdict(set)
+    for clade in table:
+        species = label_of(species_from_clade(clade))
+        if species in groups:
+            members[("predefined", groups[species])].add(clade)
+    for (s, taxon), (g, _) in ani_group.items():
+        for clade in table:
+            if label_of(species_from_clade(clade)) == taxon:
+                members[("ani", g)].add(clade)
+    with open(os.path.join(out_dir, "validated.group_resolved.tsv"), "w") as out:
+        out.write("group\tkind\tmembers\tspans_genera\t" + "\t".join(samples) + "\n")
+        for (kind, g), clades in sorted(members.items()):
+            clades = sorted(clades)
+            genera = {genus_clade(c) for c in clades}
+            vals = []
+            for s in samples:
+                total = sum(table[c][s] for c in clades)
+                if total == 0:
+                    vals.append("0"); continue
+                if kind == "predefined":
+                    ok = status.get((s, g)) == "validated" and low_support.get((s, g)) != "yes"
+                else:
+                    ok = any(ani_group.get((s, label_of(species_from_clade(c))), (None, ""))[1] == "validated"
+                             for c in clades)
+                vals.append(fmt(total) if ok else "NA")
+            names = ",".join(species_from_clade(c) for c in clades)
+            out.write(f"{g}\t{kind}\t{names}\t{'yes' if len(genera) > 1 else 'no'}\t" + "\t".join(vals) + "\n")
 
 
 if __name__ == "__main__":
