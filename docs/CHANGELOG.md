@@ -2,6 +2,10 @@
 
 Not yet released; these are the changes since the last tagged state of `main`.
 
+- **Validation records the competitors of each call (review S01).** New stats columns
+  `relatives_in_reference` / `n_relatives_in_reference`: the same-genus species present in the reference.
+  The docs state that validation is conditional on the candidate panel; panel expansion is v1.1.
+
 - **ANI groups report their within-group ANI range and chaining (review S06).** `ani_groups.tsv`, kept
   with the validation reference: members, lowest/highest member-pair ANI, `chained=yes` when a pair is
   below `--validation_group_ani`. Grouping itself is unchanged (aligned-fraction minimum, genome quality

@@ -132,6 +132,14 @@ decontamination), `validation_mask_report.tsv` (per species: samples validated, 
 and reads removed; also shown in the cohort report), `decontam_species_vs_genus.tsv`, and `per_sample/` with each batch's statistics
 (and `<sample>.validation_alignment_qc.tsv`: alignments rejected for low query coverage).
 
+**Validation is conditional on the candidate panel (review S01).** The reference holds the species
+the classifier called (at least `--validation_min_support` Bracken reads in some sample), their genomes
+and the human genome. A true source that Bracken did not call, or that is absent from RefSeq, cannot
+compete, so its reads can align uniquely to a close relative that is present. Every row of
+`validation_stats.all.tsv` lists the same-genus species that were in the reference
+(`relatives_in_reference`); a validated species with none had no close competitor in the panel.
+Expanding the panel with relatives and decoys independent of Bracken is planned for v1.1.
+
 **What the counts mean (reviews S03-S05).** `validated.species.tsv` keeps Bracken's estimate for every
 status except `failed` and `unsupported`: an estimate is provisional, and alignment support does not
 validate abundance (a 10,000-read estimate backed by ~20 alignments keeps its 10,000 and is flagged

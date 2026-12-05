@@ -164,6 +164,7 @@ def main(argv=None):
     genome_len = collections.Counter()
     contig_lens = collections.defaultdict(list)
     ref_taxa = set()
+    ref_labels = set()
     ani_group = {}                     # taxon -> ANI group (references built before 2026-10-26 have none)
     with open(a.contigs) as fh:
         fh.readline()
@@ -173,8 +174,18 @@ def main(argv=None):
             genome_len[acc] += int(n)
             contig_lens[acc].append(int(n))
             ref_taxa.add(taxon(label))
+            ref_labels.add(label)
             if len(f) > 4 and f[4]:
                 ani_group[taxon(label)] = f[4]
+    # S01: same-genus labels in the reference, per scored taxon (a group's members count as itself).
+    def genus(label):
+        return label.split("_", 1)[0]
+    def relatives(t):
+        own = {L for L in ref_labels if taxon(L) == t} or {t}
+        genera = {genus(L) for L in own}
+        return sorted(L for L in ref_labels if genus(L) in genera and L not in own and L != HUMAN_LABEL)
+    SampleScorer.relatives_of = staticmethod(relatives)
+
     def group_taxon(label):
         t = taxon(label)
         return ani_group.get(t, t)
@@ -279,7 +290,10 @@ COLS = ["sample", "taxon", "members", "bracken_reads", "minimap2_count", "suppor
         "best_genome", "reads_on_best", "genome_len",
         "observed_breadth", "expected_breadth", "breadth_ratio", "bins_hit", "bins_expected",
         "bins_ratio", "median_identity", "status", "fail_reason", "bins_reads", "reads_for_bins",
-        "ani_group", "group_status", "group_fail_reason"]
+        "ani_group", "group_status", "group_fail_reason",
+        # Review S01: the competitors this call was made against. Validation is conditional on the panel
+        # (species the classifier proposed); a true source absent from it could not compete.
+        "n_relatives_in_reference", "relatives_in_reference"]
 
 
 class SampleScorer:
@@ -363,6 +377,8 @@ class SampleScorer:
                                    all(r.startswith("unique_fraction<") for r in reasons))
                     if shared_only and grow["status"] == "validated":
                         row["status"] = "validated_group"
+                rel = self.relatives_of(row["taxon"])
+                row.update(n_relatives_in_reference=len(rel), relatives_in_reference=",".join(rel) or "none")
                 if row["status"] == "validated":
                     validated.append(row["taxon"])
                 out.write("\t".join(str(row.get(c, "NA")) for c in COLS) + "\n")

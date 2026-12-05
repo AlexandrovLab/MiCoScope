@@ -718,3 +718,30 @@ class ConfidenceTables(unittest.TestCase):
         self.assertEqual(grp["FusG"]["spans_genera"], "no")
         self.assertEqual(high["d__B|g__Esc|s__Esc coli"]["X"], "NA")       # predefined pooled group: not a species
         self.assertEqual((grp["EscShi"]["X"], grp["EscShi"]["kind"], grp["EscShi"]["spans_genera"]), ("400", "predefined", "yes"))
+
+
+class Competitors(unittest.TestCase):
+    """Review S01: each scored taxon records the same-genus species it competed against."""
+
+    def test_relatives_in_reference_are_recorded(self):
+        d = tempfile.mkdtemp()
+        with open(f"{d}/contigs.tsv", "w") as f:
+            f.write("contig\tlabel\taccession\tlength\n")
+            for lab in ("Fus_nuc", "Fus_ani", "Fus_vin", "Bac_fra"):
+                f.write(f"{lab}|acc_{lab}|c1\t{lab}\tacc_{lab}\t{G}\n")
+            f.write("Homo_sapiens|hs|chr1\tHomo_sapiens\ths\t1000000\n")
+        with open(f"{d}/table.tsv", "w") as f:
+            f.write("clade_name\tX\nd__B|g__Fus|s__Fus nuc\t100\nd__B|g__Bac|s__Bac fra\t100\n")
+        with open(f"{d}/x.sam", "w") as f:
+            f.write("@HD\tVN:1.6\n")
+            for i in range(30):
+                f.write(sam_line(f"r{i}/1", 0, "Fus_nuc|acc_Fus_nuc|c1", i * 1600))
+        r = subprocess.run([sys.executable, str(S / "validation_score.py"), "--sam", f"{d}/x.sam", "--sample", "X",
+                            "--contigs", f"{d}/contigs.tsv", "--species_table", f"{d}/table.tsv", "--out_dir", d],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(f"{d}/X.validation_stats.tsv") as fh:
+            rows = {row["taxon"]: row for row in csv.DictReader(fh, delimiter="\t")}
+        self.assertEqual(rows["Fus_nuc"]["relatives_in_reference"], "Fus_ani,Fus_vin")
+        self.assertEqual(rows["Fus_nuc"]["n_relatives_in_reference"], "2")
+        self.assertEqual(rows["Bac_fra"]["relatives_in_reference"], "none")
