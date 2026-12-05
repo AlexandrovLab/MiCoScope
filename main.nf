@@ -560,8 +560,8 @@ workflow {
         if (adapterTrimMode == 'auto') requirePathParam('adapters_core', params.adapters_core, 'for adapter trimming (or use --adapter_trim never)')
 
         def pangenomeIndex = pathParam('pangenome_db', params.pangenome_db)
-        if (pangenomeIndex && pangenomeIndex.isDirectory() && !pangenomeIndex.listFiles().any { it.name.endsWith('.mmi') }) {
-            error "--pangenome_db is a directory with no .mmi files in it: ${pangenomeIndex}"
+        if (pangenomeIndex && pangenomeIndex.isDirectory() && !Provenance.pangenomeIndexes(pangenomeIndex)) {
+            error "--pangenome_db is a directory with no .mmi files in it (at any depth): ${pangenomeIndex}"
         }
     }
 
@@ -852,7 +852,7 @@ workflow {
             dependencies: [
                 hg38_db              : Provenance.data(params.hg38_db),
                 t2t_phix_db          : Provenance.data(params.t2t_phix_db),
-                pangenome_db         : Provenance.data(params.pangenome_db),
+                pangenome_db         : Provenance.pangenome(params.pangenome_db),
                 kraken_db            : Provenance.data(params.kraken_db),
                 metaphlan_db         : Provenance.data(Mpa.dbDir(params)),
                 metaphlan_db_vjun23  : Mpa.separateHumannProfile(params) ? Provenance.data(Mpa.humannDbDir(params)) : null,
@@ -1034,7 +1034,8 @@ workflow {
             // Perform FastQC on the filtered fastq files
             FASTQC2(FILTERED_UNMAPPED_READS)
 
-            mapReads(FILTERED_UNMAPPED_READS, depsOf([], [params.hg38_db, params.t2t_phix_db, params.pangenome_db]))
+            mapReads(FILTERED_UNMAPPED_READS,
+                     depsOf([], [params.hg38_db, params.t2t_phix_db]) + ';' + Provenance.pangenome(params.pangenome_db))
             mapReads.out.reads.set { MAPPED_READS }
 
             MAPPED_READS.multiMap { sampleID, hg38Reads, t2tReads, hostDepletedReads ->

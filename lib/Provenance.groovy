@@ -21,8 +21,8 @@ import java.security.MessageDigest
  *              else will catch it.
  *   data(...)  relative path, size and modification time of every entry down to three
  *              levels (a file rebuilt inside a database subdirectory, such
- *              as the HUMAnN ChocoPhlAn/UniRef trees or a pangenome .mmi found by a
- *              recursive `find`, left the top level unchanged). Content is never read:
+ *              as the HUMAnN ChocoPhlAn/UniRef trees, left the top level unchanged; the
+ *              pangenome indexes have their own any-depth inventory, pangenome()). Content is never read:
  *              an 8.6 GB index cannot be hashed on every launch. A rebuilt file changes
  *              size or timestamp, which this sees; a byte-level edit that preserves
  *              both is not a failure mode any cheap check catches.
@@ -159,6 +159,46 @@ class Provenance {
         siblings.sort()
         siblings.each { digest.update(it.getBytes('UTF-8')) }
         return "${short_(digest)}/prefix"
+    }
+
+    /**
+     * The pangenome indexes, in the order mapping applies them (review T15): `target` itself when it
+     * is a file, else every regular file named *.mmi below it at ANY depth, sorted by path relative
+     * to it. mapReads maps against exactly this list, the launch check requires it to be non-empty
+     * and pangenome() fingerprints it, so the three can no longer disagree (the fingerprint used to
+     * stop three levels down while mapping searched every level).
+     */
+    static List<Path> pangenomeIndexes(Object target) {
+        Path root = resolve(target)
+        if (root == null || !Files.exists(root)) return []
+        if (!Files.isDirectory(root)) return [root]
+        def found = []
+        def stream = Files.walk(root)
+        try {
+            stream.iterator().each { Path p ->
+                if (Files.isRegularFile(p) && p.fileName.toString().endsWith('.mmi')) found << p
+            }
+        } finally {
+            stream.close()
+        }
+        return found.sort { a, b -> root.relativize(a).toString() <=> root.relativize(b).toString() }
+    }
+
+    /**
+     * Fingerprint of the pangenome index inventory: relative path, size and mtime of each index
+     * pangenomeIndexes() returns, in order. Adding, removing, renaming, reordering or rebuilding
+     * an index at any depth changes it; unrelated files beside the indexes do not.
+     */
+    static String pangenome(Object target) {
+        Path root = resolve(target)
+        if (root == null) return 'unset'
+        if (!Files.exists(root)) return missing(root)
+        def digest = MessageDigest.getInstance('SHA-256')
+        Path base = Files.isDirectory(root) ? root : root.parent
+        pangenomeIndexes(root).each { p ->
+            digest.update("${base.relativize(p)}:${describe(p)}\n".toString().getBytes('UTF-8'))
+        }
+        return "${short_(digest)}/mmi"
     }
 
     private static List<String> listing(Path dir) {

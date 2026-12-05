@@ -47,14 +47,12 @@ process mapReads {
         samtools fastq -@ "${task.cpus}" -f 4 -F 2304 | gzip -c > "${sampleID}.hg38.t2t.fastq.gz"
 
     if [[ -n "${params.pangenome_db ?: ''}" ]]; then
-        if [[ -d "${params.pangenome_db}" ]]; then
-            mapfile -t INDEXES < <(find "${params.pangenome_db}" -type f -name '*.mmi' -print | sort)
-        elif [[ -f "${params.pangenome_db}" ]]; then
-            INDEXES=("${params.pangenome_db}")
-        else
-            echo "ERROR: Pangenome index path does not exist: ${params.pangenome_db}" >&2; exit 1
-        fi
+        # The same index list the resume fingerprint and the launch check use (review T15).
+        INDEXES=(${Provenance.pangenomeIndexes(params.pangenome_db).collect { "'" + it.toString().replace("'", "'\\''") + "'" }.join(' ')})
         [[ "\${#INDEXES[@]}" -gt 0 ]] || { echo "ERROR: No .mmi files found under ${params.pangenome_db}" >&2; exit 1; }
+        for mmi in "\${INDEXES[@]}"; do
+            [[ -f "\$mmi" ]] || { echo "ERROR: pangenome index disappeared since launch: \$mmi" >&2; exit 1; }
+        done
         cp "${sampleID}.hg38.t2t.fastq.gz" "${sampleID}.current.fastq.gz"
         for mmi in "\${INDEXES[@]}"; do
             minimap2 -2 -ax sr ${frag} -t "${task.cpus}" "\$mmi" "${sampleID}.current.fastq.gz" |

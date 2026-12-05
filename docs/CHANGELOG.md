@@ -2,6 +2,11 @@
 
 Not yet released; these are the changes since the last tagged state of `main`.
 
+- **One pangenome index list for mapping, the launch check and `-resume` (review T15).** Mapping used
+  every `.mmi` at any depth while the resume fingerprint stopped three levels down (and the launch
+  check looked only at the top folder). All three now use `Provenance.pangenomeIndexes()`; changing,
+  adding, removing or renaming an index at any depth reruns host depletion.
+
 - **Low-score rescue survival counts parse strictly (review T13).** A truncated record, missing `+`
   line or sequence/quality length mismatch now stops the task instead of being counted. Names are
   counted with multiplicity and never more often than they were rescued; repeats are reported in
