@@ -2,6 +2,10 @@
 
 Not yet released; these are the changes since the last tagged state of `main`.
 
+- **Sample IDs must start with a letter or digit (review T12).** `--help`, `-sample`, `.` or `.hidden`
+  were accepted and become file names and command arguments. One rule (`lib/SampleId.groovy`, at most
+  128 characters) now applies on both the full and the host-depleted input routes.
+
 - **HUMAnN runs the pinned bowtie2 2.5.5 and DIAMOND 2.1.12 (reviews D07, D10); changes HUMAnN runs only.**
   The bioconda humann 3.9 package ships its own bowtie2 2.2.3 and DIAMOND 2.0.15, which overwrote
   the pinned copies inside humann3_env, so earlier HUMAnN runs used the bundled pair. Found by the

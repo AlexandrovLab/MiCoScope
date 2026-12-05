@@ -72,6 +72,8 @@ See the [batch-correction guide](docs/running/batch_correction.md).
 
 A CSV with a unique `patient` identifier and FASTQ, BAM or CRAM paths. Mixed input types are fine with
 `--input_data_type auto`.
+The `patient` ID must start with a letter or digit and contain only letters, digits, `.`, `_` and `-`
+(at most 128 characters), so no ID can be read as a command option.
 
 ```csv
 patient,fastq_1,fastq_2

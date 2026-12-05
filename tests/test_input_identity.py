@@ -46,7 +46,7 @@ class InputIdentity(unittest.TestCase):
                 for sid, paths in rows)
             groovy_cases.append(f"    println \"CASE|{name}|\" + (InputIdentity.problem([{rendered}]) ?: 'ok')")
         (cls.tmp / "main.nf").write_text("workflow {\n" + "\n".join(groovy_cases) + "\n}\n")
-        env = dict(os.environ, NXF_ANSI_LOG="false")
+        env = dict(os.environ, NXF_ANSI_LOG="false", NXF_DISABLE_CHECK_LATEST="true")
         if (NF_ENV / "lib" / "jvm").exists():
             env["JAVA_HOME"] = str(NF_ENV / "lib" / "jvm")
         r = subprocess.run([NEXTFLOW, "-q", "run", "main.nf"], cwd=cls.tmp, env=env,

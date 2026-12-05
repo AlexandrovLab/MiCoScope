@@ -910,8 +910,10 @@ workflow {
                     if (!sampleID) error "Sample sheet row is missing a non-empty 'patient' value"
                     // IDs become file names, awk variables, CLI lists and table columns downstream.
                     // Characters outside this set broke the validation batch and table merges.
-                    if (!(sampleID ==~ /[A-Za-z0-9._-]+/)) {
-                        error "Sample ID '${sampleID}' contains characters outside [A-Za-z0-9._-]; rename it in the sample sheet"
+                    // First character a letter or digit, so no ID reads as a command option (review T12).
+                    def idProblem = SampleId.problem(sampleID)
+                    if (idProblem) {
+                        error "${idProblem}; rename it in the sample sheet"
                     }
                     def bam = row.bam?.trim()
                     def cram = row.cram?.trim()
@@ -1079,8 +1081,8 @@ workflow {
                 .map { row ->
                     def id = row.patient
                     def reads = row.fastq_1
-                    if (!id || !(id ==~ /[A-Za-z0-9._-]+/))
-                        error "Host-depleted sample sheet needs an exact valid patient ID"
+                    def idProblem = SampleId.problem(id)   // same rule as the full route (review T12)
+                    if (idProblem) error "Host-depleted sample sheet: ${idProblem}"
                     if (!reads || row.fastq_2 || row.bam || row.cram)
                         error "Host-depleted input requires patient,fastq_1 only (one normalized FASTQ per sample)"
                     tuple(id, file(reads, checkIfExists: true))
