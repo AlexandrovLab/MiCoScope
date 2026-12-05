@@ -2,6 +2,11 @@
 
 Not yet released; these are the changes since the last tagged state of `main`.
 
+- **ANI groups report their within-group ANI range and chaining (review S06).** `ani_groups.tsv`, kept
+  with the validation reference: members, lowest/highest member-pair ANI, `chained=yes` when a pair is
+  below `--validation_group_ani`. Grouping itself is unchanged (aligned-fraction minimum, genome quality
+  checks and complete linkage are planned for v1.1).
+
 - **Validation adds a high-confidence species table, a status summary and a group-resolved table
   (reviews S03, S04, S05).** The main validated table is unchanged. The high-confidence table keeps a
   count only where the species itself validated and is not low-support (`NA` otherwise, `0` only for no

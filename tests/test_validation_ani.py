@@ -166,3 +166,35 @@ class GroupFallback(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GroupSummary(unittest.TestCase):
+    """Review S06: within-group ANI range; single linkage can chain species with low pairwise ANI."""
+
+    def ani(self, pairs):
+        d = {}
+        for (a, b), v in pairs.items():
+            d[(a, b)] = d[(b, a)] = v
+        return d
+
+    def test_chained_group_is_flagged(self):
+        import validation_ani as V
+        genomes = [("gA", "Gen_a"), ("gB", "Gen_b"), ("gC", "Gen_c")]
+        ani = self.ani({("gA", "gB"): 93.0, ("gB", "gC"): 94.0, ("gA", "gC"): 89.0})
+        group_of = V.groups(genomes, ani, {"Gen_a": "1", "Gen_b": "2", "Gen_c": "3"}, 95.0, 92.0)
+        self.assertEqual(set(group_of.values()), {"Gen_a_group"})          # one group via B
+        (row,) = V.group_summary(genomes, ani, group_of, 95.0, 92.0)
+        self.assertEqual((row["n_members"], row["min_pair_ani"], row["max_pair_ani"], row["chained"]),
+                         (3, 89.0, 94.0, "yes"))
+
+    def test_tight_group_is_not_chained(self):
+        import validation_ani as V
+        genomes = [("gA", "Gen_a"), ("gB", "Gen_b")]
+        ani = self.ani({("gA", "gB"): 96.5})
+        group_of = V.groups(genomes, ani, {"Gen_a": "1", "Gen_b": "2"}, 97.0, 92.0)
+        (row,) = V.group_summary(genomes, ani, group_of, 97.0, 92.0)
+        self.assertEqual((row["min_pair_ani"], row["chained"]), (96.5, "no"))
+
+    def test_build_writes_ani_groups(self):
+        src = (Path(__file__).resolve().parents[1] / "scripts" / "build_validation_ref.py").read_text()
+        self.assertIn('"ani_groups.tsv"', src)

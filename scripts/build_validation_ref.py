@@ -30,6 +30,8 @@ Outputs (in --out_dir):
                                assembly_level, refseq_category, md5, url, source summary date,
                                filed_label, ani_action, ani_score_own, ani_best_label, ani_score_best
   missing_species.tsv          species that got no genome, and why
+  ani_groups.tsv               per ANI group: members, lowest/highest member-pair ANI, chained=yes when a
+                               pair is below --group_ani (joined only through a third member; S06)
   failed_downloads.tsv         every genome download that failed, and why (a species can lose some
                                of its genomes and still be built: this records the partial build)
 The run fails if more than --max_missing_frac of species got no genome.
@@ -233,7 +235,7 @@ def ani_curate(kept_rows, skani, threads, tmp, anchor_ani, margin, group_ani):
     by_genus = collections.defaultdict(list)
     for item in kept_rows:
         by_genus[validation_ani.genus_of(item[0]["label"])].append(item)
-    final, group_of, record = [], {}, {}
+    final, group_of, record, summary = [], {}, {}, []
     for genus, items in sorted(by_genus.items()):
         if len({i[0]["label"] for i in items}) < 2:
             final += [(i[0]["label"],) + i for i in items]
@@ -251,12 +253,15 @@ def ani_curate(kept_rows, skani, threads, tmp, anchor_ani, margin, group_ani):
                 moved.append((r["label"],) + i)
         final += moved
         taxid_of = {i[0]["label"]: i[0]["taxid"] for i in items}
-        group_of.update(validation_ani.groups([(m[2]["assembly_accession"], m[0]) for m in moved],
-                                              ani, taxid_of, anchor_ani, group_ani))
+        kept = [(m[2]["assembly_accession"], m[0]) for m in moved]
+        genus_groups = validation_ani.groups(kept, ani, taxid_of, anchor_ani, group_ani)
+        group_of.update(genus_groups)
+        summary += validation_ani.group_summary(kept, ani, genus_groups, anchor_ani, group_ani)
     acts = collections.Counter(r["action"] for r in record.values())
     print("ANI curation: " + (", ".join(f"{k}={v}" for k, v in sorted(acts.items())) or "no multi-species genus")
-          + f"; {len(set(group_of.values()))} ANI group(s) at {group_ani:g}%")
-    return final, group_of, record
+          + f"; {len(set(group_of.values()))} ANI group(s) at {group_ani:g}%"
+          + (f", {sum(1 for r in summary if r['chained'] == 'yes')} chained" if summary else ""))
+    return final, group_of, record, summary
 
 
 def main(argv=None):
@@ -389,10 +394,18 @@ def main(argv=None):
         for label, items in by_label.items():
             files = dedup(label, [i[3] for i in items], a.skani, a.dedup_ani, a.threads, tmp)
             kept_rows += [i for i in items if i[3] in files]
-    final_rows, group_of, ani_record = ani_curate(kept_rows, a.skani, a.threads, tmp, a.anchor_ani,
+    final_rows, group_of, ani_record, group_rows = ani_curate(kept_rows, a.skani, a.threads, tmp, a.anchor_ani,
                                                   a.relabel_margin, a.group_ani)
     if a.group_ani <= 0:
         group_of = {}
+        group_rows = []
+    # Review S06: within-group ANI range and chained groups, kept with the reference.
+    os.makedirs(a.out_dir, exist_ok=True)
+    with open(os.path.join(a.out_dir, "ani_groups.tsv"), "w") as out:
+        cols = ["group", "members", "n_members", "min_pair_ani", "max_pair_ani", "chained"]
+        out.write("\t".join(cols) + "\n")
+        for r in group_rows:
+            out.write("\t".join(str(r[c]) for c in cols) + "\n")
     shutil.rmtree(tmp)
     final_label = {r[2]["assembly_accession"]: r[0] for r in final_rows}
     if a.from_manifest:

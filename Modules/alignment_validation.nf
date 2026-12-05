@@ -102,6 +102,8 @@ process buildValidationRef {
           path("validation_reference_receipt.json"), emit: ref
     // Every genome download that failed, kept with the reference so a partial build is on record (review T09).
     path("failed_downloads.tsv"), emit: failed_downloads
+    // Within-group ANI range and chained groups (review S06).
+    path("ani_groups.tsv"), emit: ani_groups
 
     script:
     def index = validationIndexSettings()

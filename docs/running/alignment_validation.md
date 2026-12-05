@@ -146,8 +146,11 @@ validate abundance (a 10,000-read estimate backed by ~20 alignments keeps its 10
   groups), the members' counts summed once where the group validated. Group evidence establishes the
   group, not which member is present; `spans_genera` marks groups such as E. coli + Shigella.
  The
-reference itself, with `validation_reference_manifest.tsv` and `missing_species.tsv`, is in the
-cache folder. Before alignment, the pipeline checks that the genome manifest, contig labels and
+reference itself, with `validation_reference_manifest.tsv`, `missing_species.tsv`, `failed_downloads.tsv`
+and `ani_groups.tsv`, is in the cache folder. `ani_groups.tsv` gives, per ANI group, the lowest and highest
+ANI between member species and `chained=yes` when two members are joined only through a third (single
+linkage: A-B 93%, B-C 94%, A-C 89% is one group at 92%). ANI groups are resolution classes for reads that
+species cannot separate; 92% and 95% are working cutoffs, not species boundaries. Before alignment, the pipeline checks that the genome manifest, contig labels and
 index dictionary agree. Automatic cache hits require `validation_reference_receipt.json` with
 the expected build key, metadata checksums, index size and dictionary checksum. Keep older
 references and use `--validation_ref` to select one explicitly. If it predates the receipt, the

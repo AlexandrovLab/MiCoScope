@@ -131,3 +131,29 @@ def groups(genomes, ani, taxid_of, anchor_ani=95.0, group_ani=92.0):
         for L in comp:
             out[L] = name
     return out
+
+
+def group_summary(genomes, ani, group_of, anchor_ani=95.0, group_ani=92.0):
+    """Within-group ANI range per ANI group (review S06). -> [dict(group, members, n_members, min_pair_ani,
+    max_pair_ani, chained)]. A label pair's ANI is the highest ANI between their anchor genomes (the value
+    single linkage joins on; skani pairs it did not report count as 0). chained = "yes" when some member
+    pair is below group_ani: those two are in one group only through a third member (A-B 93%, B-C 94%,
+    A-C 89% at 92%). Groups are resolution classes, not proof of one species."""
+    anc = anchors(genomes, ani, anchor_ani)
+    def pair(L, M):
+        return max((max(ani.get((a, b), 0.0), ani.get((b, a), 0.0)) for a in anc.get(L, ()) for b in anc.get(M, ())),
+                   default=0.0)
+    comps = defaultdict(list)
+    for L, g in group_of.items():
+        if L in anc:
+            comps[g].append(L)
+    out = []
+    for g, members in sorted(comps.items()):
+        members = sorted(members)
+        vals = [pair(L, M) for i, L in enumerate(members) for M in members[i + 1:]]
+        if not vals:
+            continue
+        out.append(dict(group=g, members=",".join(members), n_members=len(members),
+                        min_pair_ani=round(min(vals), 2), max_pair_ani=round(max(vals), 2),
+                        chained="yes" if min(vals) < group_ani else "no"))
+    return out
