@@ -27,6 +27,8 @@ Per taxon, measured on its best-supported genome (the accession with most suppor
                    synthetic minors failed; 4/42 with unique-read bins). --bins_reads all restores
                    the 2026-09-23 rule.
   median_identity  1 - NM / aligned columns, over all supporting alignments
+                   (only alignments covering >= --min_query_cov of the read count at all, human hits
+                   included; <sample>.validation_alignment_qc.tsv counts the rejected ones, review S02)
   unique_fraction  unique / (unique + shared) reads
 
 Columns: supporting_reads, unique_reads, multi_reads, unique_fraction and median_identity POOL every
@@ -75,6 +77,23 @@ def aln_columns(cigar):
     return sum(int(n) for n, op in CIGAR.findall(cigar) if op in "MID=X")
 
 
+def query_aligned(cigar):
+    """Query bases inside the alignment (M, I, =, X); clipped bases are not aligned (review S02)."""
+    return sum(int(n) for n, op in CIGAR.findall(cigar) if op in "MI=X")
+
+
+def query_length(cigar):
+    """Full read length from a CIGAR: aligned plus soft- and hard-clipped query bases."""
+    return sum(int(n) for n, op in CIGAR.findall(cigar) if op in "MI=XSH")
+
+
+def query_coverage(cigar, read_len):
+    """Fraction of the whole read inside the alignment. read_len is the primary record's length:
+    minimap2 hard-clips supplementary/secondary records, whose own CIGAR then understates it."""
+    total = max(read_len or 0, query_length(cigar))
+    return query_aligned(cigar) / total if total else float("nan")
+
+
 def merged_length(intervals):
     total, cs, ce = 0, None, None
     for s, e in sorted(intervals):
@@ -118,6 +137,9 @@ def main(argv=None):
                     help="with >= min_support Bracken reads, fewer supporting reads than this is 'unsupported' (zeroed)")
     ap.add_argument("--min_bins_ratio", type=float, default=0.5)
     ap.add_argument("--min_identity", type=float, default=0.98)
+    ap.add_argument("--min_query_cov", type=float, default=0.90,
+                    help="minimum fraction of the read inside an alignment (M/I/=/X over the full read, "
+                         "clips included); shorter local alignments, microbial or human, are not evidence (S02)")
     ap.add_argument("--min_unique_frac", type=float, default=0.05,
                     help="0.02 until 2026-09-30; 0.05 with unique-read bins")
     ap.add_argument("--bins_reads", choices=("unique", "all"), default="unique",
@@ -175,6 +197,7 @@ def main(argv=None):
     current = None
     sam = sys.stdin if a.sam == "-" else open(a.sam)
     cur, alns = None, []
+    cur_len, cur_rejected = 0, 0          # primary read length; alignments of this read below --min_query_cov
 
     def flush():
         nonlocal current
@@ -193,6 +216,7 @@ def main(argv=None):
             if current is not None:
                 scorers[current].finish(); done.add(current)
             current = smp
+        scorers[smp].note_query_cov(len(alns), cur_rejected)
         scorers[smp].add_read(qname, cur[1], cur[2], alns)
         if smp in group_scorers:
             group_scorers[smp].add_read(qname, cur[1], cur[2], alns)
@@ -207,8 +231,15 @@ def main(argv=None):
         if not flag & 256:                 # primary or unmapped record starts a new read
             flush()
             cur, alns = (f[0], f[9], bool(flag & 16)), []
+            cur_len = len(f[9]) if f[9] != "*" else query_length(f[5])
+            cur_rejected = 0
             if flag & 4:
                 continue
+        # Review S02: identity ignores clipped bases, so a short local match could outscore a whole
+        # read. Every alignment, microbial or human, must cover --min_query_cov of the read.
+        if not query_coverage(f[5], cur_len) >= a.min_query_cov:
+            cur_rejected += 1
+            continue
         m = re.search(r"\tAS:i:(-?\d+)", line)
         nm = re.search(r"\tNM:i:(\d+)", line)
         cols = aln_columns(f[5])
@@ -267,8 +298,18 @@ class SampleScorer:
         # (taxon, accession) -> list of (contig, start, end, identity, fragment_name, read_len, unique)
         # unique: every best hit of the read is on this taxon (no tie with another taxon)
         self.support = collections.defaultdict(list)
+        self.qc = collections.Counter()
         self.tmpdir = tempfile.mkdtemp(prefix="valreads_") if a.export_reads and only is None else None
         self.handles = {}
+
+    def note_query_cov(self, kept, rejected):
+        """Per-read tally for <sample>.validation_alignment_qc.tsv (rejected partial alignments, S02)."""
+        self.qc["alignments_kept"] += kept
+        self.qc["alignments_rejected_query_cov"] += rejected
+        if kept or rejected:
+            self.qc["reads_aligned"] += 1
+            if rejected and not kept:
+                self.qc["reads_all_alignments_rejected"] += 1
 
     def add_read(self, qname, seq, rev, alns):
         if not alns:
@@ -301,6 +342,10 @@ class SampleScorer:
         a = self.a
         for h in self.handles.values():
             h.close()
+        with open(os.path.join(a.out_dir, f"{self.sample}.validation_alignment_qc.tsv"), "w") as out:
+            keys = ["alignments_kept", "alignments_rejected_query_cov", "reads_aligned", "reads_all_alignments_rejected"]
+            out.write("sample\tmin_query_cov\t" + "\t".join(keys) + "\n")
+            out.write(f"{self.sample}\t{a.min_query_cov:g}\t" + "\t".join(str(self.qc[k]) for k in keys) + "\n")
         rows = self.score()
         groups = {r["taxon"]: r for r in self.group_scorer.score()} if self.group_scorer else {}
         validated = []

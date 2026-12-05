@@ -206,6 +206,7 @@ params.validation_min_support = 25        // reads on the best genome; below thi
 params.validation_min_confirmed = 10      // Bracken >= min_support but < this many supporting reads: unsupported, zeroed
 params.validation_min_bins_ratio = 0.5    // 10 kb windows hit / expected (per read pair)
 params.validation_min_identity = 0.98     // median 1 - NM/aligned columns
+params.validation_min_query_cov = 0.90    // an alignment must cover this fraction of the read, clips included (S02)
 params.validation_min_unique_frac = 0.05  // unique / (unique + shared) reads; 0.02 until 2026-09-30
 params.validation_bins_reads = 'unique'   // reads the bins test uses: unique (default) | all (2026-09-23 rule)
 params.validation_minimap_n = 100         // minimap2 -N: alternative alignments kept per read; the #16/#17 sweep varies it (100/200/500)
@@ -579,6 +580,7 @@ workflow {
         }
         [validation_min_bins_ratio: params.validation_min_bins_ratio,
          validation_min_identity: params.validation_min_identity,
+         validation_min_query_cov: params.validation_min_query_cov,
          validation_min_unique_frac: params.validation_min_unique_frac,
          validation_max_missing_frac: params.validation_max_missing_frac].each { name, v ->
             def x = v.toString().isNumber() ? v.toString().toDouble() : -1

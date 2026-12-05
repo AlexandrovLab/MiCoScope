@@ -224,6 +224,8 @@ process alignForValidation {
     val deps
     output:
     path("*.validation_stats.tsv"), emit: stats
+    // Alignments rejected for covering < --validation_min_query_cov of the read (review S02).
+    path("*.validation_alignment_qc.tsv"), emit: alignment_qc
     path("*.validated_reads.fasta.gz"), optional: true, emit: reads
 
     script:
@@ -254,6 +256,7 @@ process alignForValidation {
             --min_confirmed ${params.validation_min_confirmed} \\
             --min_bins_ratio ${params.validation_min_bins_ratio} \\
             --min_identity ${params.validation_min_identity} \\
+            --min_query_cov ${params.validation_min_query_cov} \\
             --min_unique_frac ${params.validation_min_unique_frac} \\
             --bins_reads ${params.validation_bins_reads} \\
             ${rescue_arg} \\

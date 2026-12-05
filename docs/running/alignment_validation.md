@@ -102,6 +102,7 @@ also writes the reads supporting each validated taxon. Those are sample-derived 
 | `--validation_min_support` | `25` | reads on the best genome for a species to be listed, and for a sample x species to be scored at all |
 | `--validation_min_bins_ratio` | `0.5` | 10 kb windows hit / windows expected for that many read pairs |
 | `--validation_min_identity` | `0.98` | median alignment identity |
+| `--validation_min_query_cov` | `0.90` | an alignment counts only if it covers this fraction of the read (aligned M/I/=/X bases over the full read, soft and hard clips included), for microbial and human hits alike. Rejected partial alignments are counted per sample in `per_sample/<sample>.validation_alignment_qc.tsv` (review S02) |
 | `--validation_min_unique_frac` | `0.05` | reads unique to the species / all its reads (0.02 until 2026-09-30) |
 | `--validation_minimap_n` | `100` | minimap2 `-N`: alternative alignments kept per read. The #16/#17 sweep varies 100/200/500; a cap that is too low can hide that a read also matches another species |
 | `--validation_bins_reads` | `unique` | reads the bins test is computed on: `unique` (reads not shared with another species) or `all` (the 2026-09-23 rule). Shared reads pile into regions conserved with an abundant relative and failed truly present minor species (audit 2026-09-30, V01) |

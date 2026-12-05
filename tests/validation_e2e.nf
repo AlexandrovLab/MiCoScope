@@ -18,6 +18,7 @@ params.validation_taxdb = null
 params.validation_min_support = 25
 params.validation_min_bins_ratio = 0.5
 params.validation_min_identity = 0.98
+params.validation_min_query_cov = 0.90
 params.validation_min_unique_frac = 0.05
 params.validation_bins_reads = "unique"
 params.validation_max_genomes = 5

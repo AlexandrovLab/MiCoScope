@@ -2,6 +2,14 @@
 
 Not yet released; these are the changes since the last tagged state of `main`.
 
+- **Alignment validation requires 90% query coverage (review S02); changes validation results.**
+  Identity (1 - NM / aligned columns) ignored clipped bases, so a 60-base perfect local match on a
+  150-base read (40% of it) scored above a full-length read with 2 mismatches. Every alignment,
+  microbial or human, must now cover `--validation_min_query_cov` (0.90) of the read; secondary
+  records use the primary read length. Rejected alignments are counted in
+  `<sample>.validation_alignment_qc.tsv`. The 0.90 default is not yet calibrated (Ludmil's
+  80/90/95% sweep); `--validation_min_query_cov 0` restores the previous behaviour.
+
 - **FastQC 0.13.0 and MultiQC 1.35 (reviews D08, D09).** QC reports only; lockfiles re-solved
   (`fastqc_env`, `multiqc_env`).
 

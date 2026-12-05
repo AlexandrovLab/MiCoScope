@@ -587,3 +587,72 @@ class LowSupportFlag(unittest.TestCase):
         self.assertEqual(self.flag(1000, 9), "yes")     # at the estimate floor, ratio 0.009
         self.assertEqual(self.flag(1000, 10), "no")     # ratio exactly 0.01 is not below it
         self.assertEqual(self.flag(999, 0), "no")       # just below the estimate floor
+
+
+class QueryCoverage(unittest.TestCase):
+    """Review S02: identity ignores clipped bases; an alignment must cover --min_query_cov of the read."""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(S))
+        import validation_score
+        cls.V = validation_score
+
+    def test_cigar_edge_cases(self):
+        V = self.V
+        self.assertEqual(V.query_aligned("150M"), 150)
+        self.assertEqual(V.query_aligned("60M90S"), 60)
+        self.assertEqual(V.query_length("60M90S"), 150)
+        self.assertEqual(V.query_aligned("10S50M5I50M35S"), 105)        # insertion is query sequence
+        self.assertEqual(V.query_aligned("75M10D75M"), 150)              # deletion is not
+        self.assertEqual(V.query_length("20H130M"), 150)                 # hard clip counts as read length
+        self.assertAlmostEqual(V.query_coverage("60M90S", 150), 0.4)
+        self.assertAlmostEqual(V.query_coverage("148=2X", 150), 1.0)
+        self.assertAlmostEqual(V.query_coverage("100M", 150), 100 / 150)  # hard-clipped secondary: primary length
+        self.assertTrue(V.query_coverage("*", 0) != V.query_coverage("*", 0))   # unmapped: NaN
+
+    def score(self, records, *extra):
+        d = tempfile.mkdtemp()
+        with open(f"{d}/contigs.tsv", "w") as f:
+            f.write("contig\tlabel\taccession\tlength\n")
+            f.write(f"Gen_a|acc_a|c1\tGen_a\tacc_a\t{G}\nHomo_sapiens|hs|chr1\tHomo_sapiens\ths\t1000000\n")
+        with open(f"{d}/table.tsv", "w") as f:
+            f.write("clade_name\tX\nd__Bacteria|g__Gen|s__Gen a\t100\n")
+        with open(f"{d}/x.sam", "w") as f:
+            f.write("@HD\tVN:1.6\n")
+            for q, flag, ref, pos, cigar, seq, AS, NM in records:
+                f.write("\t".join([q, str(flag), ref, str(pos + 1), "60", cigar, "*", "0", "0",
+                                   seq, "*", f"AS:i:{AS}", f"NM:i:{NM}"]) + "\n")
+        r = subprocess.run([sys.executable, str(S / "validation_score.py"), "--sam", f"{d}/x.sam", "--sample", "X",
+                            "--contigs", f"{d}/contigs.tsv", "--species_table", f"{d}/table.tsv", "--out_dir", d,
+                            "--min_support", "5", "--min_confirmed", "5", *extra], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(f"{d}/X.validation_stats.tsv") as fh:
+            stats = {row["taxon"]: row for row in csv.DictReader(fh, delimiter="\t")}
+        with open(f"{d}/X.validation_alignment_qc.tsv") as fh:
+            qc = next(csv.DictReader(fh, delimiter="\t"))
+        return stats, qc
+
+    def test_partial_local_match_is_not_evidence(self):
+        seq = "A" * 150
+        full = [(f"f{i}/1", 0, "Gen_a|acc_a|c1", i * 1500, "150M", seq, 290, 2) for i in range(30)]     # 98.7%
+        part = [(f"p{i}/1", 0, "Gen_a|acc_a|c1", 50_000 + i * 1500, "60M90S", seq, 120, 0) for i in range(30)]  # 100%, 40%
+        stats, qc = self.score(full + part)
+        self.assertEqual(int(stats["Gen_a"]["supporting_reads"]), 30)
+        self.assertEqual(qc["alignments_rejected_query_cov"], "30")
+        self.assertEqual(qc["reads_all_alignments_rejected"], "30")
+        self.assertEqual(qc["min_query_cov"], "0.9")
+        stats, _ = self.score(full + part, "--min_query_cov", "0")
+        self.assertEqual(int(stats["Gen_a"]["supporting_reads"]), 60)     # the old behaviour, for comparison
+
+    def test_human_hits_meet_the_same_rule(self):
+        seq = "A" * 150
+        # Each read: full-length on Gen_a, and a better-scoring but partial (40%) hit on human.
+        recs = []
+        for i in range(30):
+            recs.append((f"r{i}/1", 0, "Homo_sapiens|hs|chr1", i * 1000, "60M90S", seq, 300, 0))
+            recs.append((f"r{i}/1", 256, "Gen_a|acc_a|c1", i * 1500, "150M", "*", 290, 2))
+        stats, qc = self.score(recs)
+        self.assertEqual(int(stats["Gen_a"]["supporting_reads"]), 30)    # the partial human hit no longer wins
+        self.assertEqual(qc["alignments_rejected_query_cov"], "30")
+        self.assertEqual(qc["reads_all_alignments_rejected"], "0")
