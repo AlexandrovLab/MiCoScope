@@ -130,6 +130,39 @@ class ZeroTotalBehaviour(unittest.TestCase):
         cmd = [c for c in cmd if c != "--no_lib"]
         return subprocess.run(cmd, cwd=self.dir, capture_output=True, text=True)
 
+    def test_s14_status_grid_and_s15_fisher_bh(self):
+        """Reviews S14/S15: per output taxon x batch test status and the untestable share; Fisher-combined p
+        and BH q per taxon, reported only (the call is unchanged)."""
+        r = self.run_r()
+        self.assertEqual(r.returncode, 0, r.stderr[-800:])
+        with open(f"{self.dir}/t.contamination_status.tsv") as fh:
+            grid = list(csv.DictReader(fh, delimiter="\t"))
+        with open(f"{self.dir}/t.decontam_pkg_decontaminated.csv") as fh:
+            kept = [row[0] for row in csv.reader(fh)][1:]
+        self.assertEqual([g["clade_name"] for g in grid], kept)          # aligned with the output taxa
+        allowed = {"flagged", "evaluated_not_flagged", "unevaluable", "absent", "not_evaluated"}
+        self.assertEqual(set(grid[0]) - {"clade_name"}, {"batch1", "batch2"})
+        self.assertTrue(all(g[b] in allowed for g in grid for b in ("batch1", "batch2")))
+        with open(f"{self.dir}/t.contamination_status_summary.tsv") as fh:
+            summ = {row["status"]: row for row in csv.DictReader(fh, delimiter="\t")}
+        self.assertEqual(set(summ), allowed)
+        self.assertAlmostEqual(sum(float(v["pct_retained_cells"]) for v in summ.values()), 100.0, places=1)
+        with open(f"{self.dir}/t.contaminants_final.tsv") as fh:
+            fin = list(csv.DictReader(fh, delimiter="\t"))
+        for row in fin:
+            if row["fisher_p"] not in ("", "NA"):
+                self.assertTrue(0 <= float(row["fisher_p"]) <= 1 and float(row["fisher_p"]) <= float(row["bh_q"]) <= 1)
+        with open(f"{self.dir}/t.contaminants_by_batch.tsv") as fh:
+            by = [x for x in csv.DictReader(fh, delimiter="\t") if x["evaluation_status"] == "evaluated"]
+        # Fisher by hand for one taxon tested in every batch
+        import math
+        t0 = next(t for t in {x["taxon_id"] for x in by} if sum(1 for x in by if x["taxon_id"] == t) == 2)
+        ps = [float(x["p"]) for x in by if x["taxon_id"] == t0]
+        stat = -2 * sum(math.log(p) for p in ps)
+        expected = math.exp(-stat / 2) * (1 + stat / 2)            # chi-square survival, df = 4
+        got = float(next(r for r in fin if r["taxon_id"] == t0)["fisher_p"])
+        self.assertAlmostEqual(got, expected, places=6)
+
     def test_taxon_label_with_quotes_survives_decontam(self):
         """CRC50 Test 3 (2026-10-05): phyloseq/decontam returned s__Clostridium_sp._'deep_sea' without its
         quotes and the taxon-set check stopped the run. Batch 2 has no zero sample, so it goes through

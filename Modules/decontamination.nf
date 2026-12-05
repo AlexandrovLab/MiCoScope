@@ -50,6 +50,8 @@ process Decontamination {
           path("${prefix}.validated_metadata.tsv"), emit: for_batch_correction
     path("${prefix}.decontam_report"), emit: report_evidence
     path("${prefix}.rare_taxa.tsv"), emit: rare_taxa
+    // Review S14: taxon x batch contamination-test status for the output taxa, and the untestable share.
+    tuple path("${prefix}.contamination_status.tsv"), path("${prefix}.contamination_status_summary.tsv"), emit: contamination_status
 
     script:
     def library_arg = library_sizes ? "--library_table \"${library_sizes}\"" : ""

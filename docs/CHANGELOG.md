@@ -2,6 +2,12 @@
 
 Not yet released; these are the changes since the last tagged state of `main`.
 
+- **Decontamination reports what was tested per taxon and batch, and combined p-values (reviews S14,
+  S15).** New `contamination_status.tsv` (taxon x batch: flagged / evaluated_not_flagged / unevaluable /
+  absent / not_evaluated, for the output taxa) and `contamination_status_summary.tsv` (share of retained
+  cells and reads in each state). `contaminants_final.tsv` gains `fisher_p` and `bh_q`, reported only:
+  the removal rule is unchanged and is not FDR control.
+
 - **Validation records the competitors of each call (review S01).** New stats columns
   `relatives_in_reference` / `n_relatives_in_reference`: the same-genus species present in the reference.
   The docs state that validation is conditional on the candidate panel; panel expansion is v1.1.

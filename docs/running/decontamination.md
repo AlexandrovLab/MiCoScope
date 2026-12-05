@@ -190,9 +190,23 @@ a contaminant, however contaminant-like it looks. `contaminants_final.tsv` shows
 in `n_evaluable_batches` and `callable`; read "not a contaminant" as "could not be called" where
 `callable` is `FALSE`.
 
+**What was tested, per cell (review S14).** `contamination_status.tsv` has one row per taxon in the
+cleaned table and one column per batch: `flagged` (in that batch), `evaluated_not_flagged`,
+`unevaluable` (present but too few samples to test), `absent`, or `not_evaluated` (batch not eligible,
+or taxon not tested). `contamination_status_summary.tsv` gives the share of retained sample x taxon
+cells and reads in each state. A retained taxon that was never meaningfully tested is not shown to be
+clean; run analyses with and without such cells rather than treating them as observed zeros.
+
+**Combined p-values (review S15), reported only.** `contaminants_final.tsv` also carries `fisher_p`
+(decontam's per-batch prevalence p combined across the batches that could test the taxon, Fisher's
+method) and `bh_q` (Benjamini-Hochberg across taxa). The removal rule is unchanged: flagged at
+`--decontam_threshold` in at least `--decontam_min_batches` batches. That rule is a heuristic filter,
+not false-discovery control: decontam scores are not guaranteed to be calibrated null p-values, and
+batches can be dependent, so `bh_q` is descriptive.
+
 **Outputs**, under `04_DECONTAMINATION/<run>/`, all prefixed with the run name:
 `decontam_pkg_decontaminated.csv` (the cleaned table), `contaminants_by_batch.tsv`,
-`contaminants_final.tsv`, a per-taxon `filter_report.tsv` carrying a `terminal_reason`,
+`contaminants_final.tsv`, `contamination_status.tsv` and `contamination_status_summary.tsv`, a per-taxon `filter_report.tsv` carrying a `terminal_reason`,
 `rare_taxa.tsv` (detected in positives after count filtering and below the biological threshold),
 `sample_validation.tsv` (every sample's role and whether it was used or excluded, and why),
 `validated_metadata.tsv`, `batch_eligibility.tsv`, `run_manifest.tsv` (every setting and input

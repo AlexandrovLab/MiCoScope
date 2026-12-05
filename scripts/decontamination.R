@@ -610,6 +610,20 @@ contaminants_final <- data.frame(
   final_contaminant = final_contaminant_flag,
   stringsAsFactors = FALSE
 )
+# Review S15: decontam's per-batch prevalence p combined across the batches that could test the taxon
+# (Fisher), and Benjamini-Hochberg across taxa. REPORTED ONLY: the call above (flagged in
+# >= --min_batches batches at --threshold) is unchanged. decontam scores are not guaranteed to be
+# calibrated null p-values and batches can be dependent, so these are descriptive, not FDR control.
+fisher_p <- vapply(evaluated_taxa, function(taxon_id) {
+  p <- contaminants_by_batch$p[contaminants_by_batch$taxon_id == taxon_id &
+                               contaminants_by_batch$evaluation_status == "evaluated"]
+  p <- p[is.finite(p)]
+  if (!length(p)) return(NA_real_)
+  p <- pmax(p, .Machine$double.xmin)
+  stats::pchisq(-2 * sum(log(p)), df = 2 * length(p), lower.tail = FALSE)
+}, numeric(1))
+contaminants_final$fisher_p <- unname(fisher_p)
+contaminants_final$bh_q <- stats::p.adjust(unname(fisher_p), method = "BH")
 
 final_taxa <- biological_taxa[!(biological_taxa %in% final_contaminants)]
 final_counts <- filtered_counts[final_taxa, , drop = FALSE]
@@ -756,6 +770,8 @@ output_files <- c(
   contaminants_final = sprintf("%s.contaminants_final.tsv", args$prefix),
   filter_report = sprintf("%s.filter_report.tsv", args$prefix),
   rare_taxa = sprintf("%s.rare_taxa.tsv", args$prefix),
+  contamination_status = sprintf("%s.contamination_status.tsv", args$prefix),
+  contamination_status_summary = sprintf("%s.contamination_status_summary.tsv", args$prefix),
   run_manifest = sprintf("%s.run_manifest.tsv", args$prefix),
   summary = sprintf("%s.decontamination_summary.txt", args$prefix)
 )
@@ -779,6 +795,45 @@ write_tsv(batch_eligibility, output_files[["batch_eligibility"]])
 write_tsv(contaminants_by_batch, output_files[["contaminants_by_batch"]])
 write_tsv(contaminants_final, output_files[["contaminants_final"]])
 write_tsv(filter_report, output_files[["filter_report"]])
+
+# Review S14: for every taxon in the output table and every batch, what the contamination test could
+# say: flagged (in that batch), evaluated_not_flagged, unevaluable (present, too few samples to test),
+# absent (not in that batch), not_evaluated (batch not eligible, or taxon not tested). A taxon kept
+# without a meaningful test is not evidence that it is clean; the summary gives the share of kept
+# sample x taxon cells and reads in each state.
+local({
+  batches_all <- unique(as.character(selected_batches))
+  elig <- if (exists("eligible_batches")) as.character(eligible_batches) else character()
+  key <- paste(contaminants_by_batch$taxon_id, contaminants_by_batch$batch, sep = "\r")
+  status_of <- function(taxon_id, batch_id) {
+    if (is.na(batch_id) || !(batch_id %in% elig) || !(taxon_id %in% evaluated_taxa)) return("not_evaluated")
+    i <- match(paste(taxon_id, batch_id, sep = "\r"), key)
+    if (is.na(i)) return("not_evaluated")
+    if (isTRUE(contaminants_by_batch$contaminant[i])) return("flagged")
+    switch(contaminants_by_batch$evaluation_status[i], evaluated = "evaluated_not_flagged",
+           unevaluable = "unevaluable", absent_in_batch = "absent", "not_evaluated")
+  }
+  taxa_out <- rownames(final_counts)
+  grid <- data.frame(setNames(list(taxa_out), args$taxon_column), check.names = FALSE, stringsAsFactors = FALSE)
+  for (b in batches_all) grid[[b]] <- vapply(taxa_out, status_of, character(1), batch_id = b, USE.NAMES = FALSE)
+  write_tsv(grid, output_files[["contamination_status"]])
+  sample_batch <- setNames(as.character(selected_batches), selected_samples)
+  states <- c("flagged", "evaluated_not_flagged", "unevaluable", "absent", "not_evaluated")
+  cells <- setNames(numeric(length(states)), states); reads <- cells
+  for (s in colnames(final_counts)) {
+    b <- if (s %in% names(sample_batch)) sample_batch[[s]] else NA_character_
+    kept <- taxa_out[final_counts[, s] > 0]
+    for (t in kept) {
+      st <- status_of(t, b)
+      cells[[st]] <- cells[[st]] + 1
+      reads[[st]] <- reads[[st]] + final_counts[t, s]
+    }
+  }
+  pct <- function(x) if (sum(x) > 0) sprintf("%.2f", 100 * x / sum(x)) else rep(NA_character_, length(x))
+  write_tsv(data.frame(status = states, retained_cells = as.integer(cells), pct_retained_cells = pct(cells),
+                       retained_reads = reads, pct_retained_reads = pct(reads), stringsAsFactors = FALSE),
+            output_files[["contamination_status_summary"]])
+})
 write_tsv(filter_report[positive_presence > 0L & !passes_positive_prevalence, , drop = FALSE],
           output_files[["rare_taxa"]])
 
