@@ -36,23 +36,38 @@ report_reduction_percent <- function(baseline, final) quality_summary(baseline, 
 #   baseline: batch R2 before correction; candidates: named numeric batch R2 per candidate, in
 #   preference order (an earlier candidate wins ties). threshold applies to the first candidate only
 #   (the existing stop-at-phase-1 rule); it is reported, not used as an acceptance criterion.
-#   baseline_p: p of the baseline batch term on relative-abundance Bray; when it is
-#   finite and >= alpha there is no measurable batch effect and the uncorrected table is kept.
-decide_correction <- function(baseline, candidates, threshold = 0.25, baseline_p = NA_real_, alpha = 0.05) {
+#   baseline_p: p of the baseline batch term on relative-abundance Bray. Correction needs a finite
+#   p < alpha (review R03): a missing p is not evaluable, p >= alpha is no measurable batch effect.
+#   Every caller passes the p of the baseline as (re-)evaluated in the mode the candidates use, so the
+#   gate is re-assessed after align_eval_modes() changes the mode.
+#   Candidates must be interpretable: a negative R2 (possible under margin/terms PERMANOVA) is not a
+#   larger reduction, it is not comparable, and is never selected (review R03).
+#   metric: what R2 is (PERMANOVA term, evaluation mode); it is recorded in every reason.
+decide_correction <- function(baseline, candidates, threshold = 0.25, baseline_p = NA_real_, alpha = 0.05,
+                              metric = "PERMANOVA batch R2") {
   finite <- function(x) length(x) == 1L && !is.na(x) && is.finite(x)
-  out <- function(choice, decision, reason) list(choice = choice, decision = decision, reason = reason)
+  out <- function(choice, decision, reason)
+    list(choice = choice, decision = decision, reason = paste0(reason, " [metric: ", metric, "]"), metric = metric)
   if (!finite(baseline))
     return(out(NA_character_, "uncorrected_not_evaluable", "baseline batch R2 could not be evaluated"))
   if (baseline <= 0)
     return(out(NA_character_, "uncorrected_no_batch_effect",
                sprintf("no measurable batch effect before correction (baseline batch R2 = %g)", baseline)))
-  if (finite(baseline_p) && baseline_p >= alpha)
+  if (!finite(baseline_p))
+    return(out(NA_character_, "uncorrected_not_evaluable",
+               sprintf("baseline batch significance could not be evaluated (R2 = %g, p = %s); correction needs p < %g",
+                       baseline, format(baseline_p), alpha)))
+  if (baseline_p >= alpha)
     return(out(NA_character_, "uncorrected_no_batch_effect",
                sprintf("batch effect not significant before correction (relative-abundance Bray R2 = %g, p = %g >= %g)",
                        baseline, baseline_p, alpha)))
   ok <- vapply(candidates, finite, logical(1))
   skipped <- names(candidates)[!ok]
-  note <- if (length(skipped)) paste0("; not evaluable: ", paste(skipped, collapse = ", ")) else ""
+  negative <- names(candidates)[ok & candidates < 0]
+  ok <- ok & !(names(candidates) %in% negative)
+  note <- paste0(if (length(skipped)) paste0("; not evaluable: ", paste(skipped, collapse = ", ")) else "",
+                 if (length(negative)) paste0("; not interpretable (negative R2): ",
+                                              paste(negative, collapse = ", ")) else "")
   usable <- candidates[ok & candidates < baseline]
   if (!length(usable))
     return(out(NA_character_, "uncorrected_no_improvement",

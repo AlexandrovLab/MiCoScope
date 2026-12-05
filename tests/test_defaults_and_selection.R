@@ -19,29 +19,45 @@ passed <- 0L
 test <- function(name, expr) { force(expr); passed <<- passed + 1L; cat("PASS", name, "\n") }
 
 # ---------------------------------------------------------------- decide_correction
-d <- decide_correction(0.2, c(phase1 = 0.1))
+d <- decide_correction(0.2, c(phase1 = 0.1), baseline_p = 0.01)
 test("ordinary improvement is corrected", stopifnot(d$decision == "corrected", d$choice == "phase1"))
-d <- decide_correction(0, c(phase1 = 0))
+d <- decide_correction(0, c(phase1 = 0), baseline_p = 0.01)
 test("zero baseline keeps the uncorrected table", stopifnot(d$decision == "uncorrected_no_batch_effect", is.na(d$choice)))
-d <- decide_correction(NA_real_, c(phase1 = 0.1))
+d <- decide_correction(NA_real_, c(phase1 = 0.1), baseline_p = 0.01)
 test("NA baseline is not evaluable", stopifnot(d$decision == "uncorrected_not_evaluable"))
-d <- decide_correction(0.2, c(phase1 = NA_real_, phase3 = 0.08))
+d <- decide_correction(0.2, c(phase1 = NA_real_, phase3 = 0.08), baseline_p = 0.01)
 test("NA candidate is skipped, not fatal", stopifnot(d$decision == "corrected", d$choice == "phase3", grepl("not evaluable: phase1", d$reason)))
-d <- decide_correction(0.2, c(phase1 = NA_real_, phase3 = NaN))
+d <- decide_correction(0.2, c(phase1 = NA_real_, phase3 = NaN), baseline_p = 0.01)
 test("no evaluable candidate keeps the uncorrected table", stopifnot(d$decision == "uncorrected_no_improvement"))
-d <- decide_correction(0.2, c(phase1 = 0.3, phase3 = 0.4))
+d <- decide_correction(0.2, c(phase1 = 0.3, phase3 = 0.4), baseline_p = 0.01)
 test("all candidates worse keeps the uncorrected table", stopifnot(d$decision == "uncorrected_no_improvement"))
-d <- decide_correction(1e-12, c(phase1 = 5e-13))
+d <- decide_correction(1e-12, c(phase1 = 5e-13), baseline_p = 0.01)
 test("tiny values record the absolute change", stopifnot(d$decision == "corrected", grepl("absolute change -5e-13", d$reason, fixed = TRUE)))
 d <- decide_correction(0.2, c(phase1 = 0.1), baseline_p = 0.3)
 test("baseline batch effect not significant keeps the uncorrected table",
      stopifnot(d$decision == "uncorrected_no_batch_effect", grepl("not significant", d$reason)))
 d <- decide_correction(0.2, c(phase1 = 0.1), baseline_p = 0.01)
 test("significant baseline batch effect proceeds", stopifnot(d$decision == "corrected"))
-d <- decide_correction(0.2, c(phase1 = 0.1, phase3 = 0.1))
+d <- decide_correction(0.2, c(phase1 = 0.1, phase3 = 0.1), baseline_p = 0.01)
 test("tie keeps the earlier candidate", stopifnot(d$choice == "phase1"))
-d <- decide_correction(0.2, c(phase1 = Inf, phase3 = 0.15))
+d <- decide_correction(0.2, c(phase1 = Inf, phase3 = 0.15), baseline_p = 0.01)
 test("infinite candidate never selected", stopifnot(d$choice == "phase3"))
+
+# Review R03: a valid significance gate and interpretable, comparable R2 values.
+d <- decide_correction(0.1, c(phase1 = 0.05))
+test("R03 missing baseline p is not evaluable (no correction)",
+     stopifnot(d$decision == "uncorrected_not_evaluable", is.na(d$choice), grepl("needs p < 0.05", d$reason)))
+d <- decide_correction(0.1, c(phase1 = 0.05), baseline_p = NaN)
+test("R03 NaN baseline p is not evaluable", stopifnot(d$decision == "uncorrected_not_evaluable"))
+d <- decide_correction(0.1, c(phase1 = -0.03, phase3 = 0.02), baseline_p = 0.01)
+test("R03 negative candidate R2 never wins over a valid one",
+     stopifnot(d$decision == "corrected", d$choice == "phase3", grepl("not interpretable (negative R2): phase1", d$reason, fixed = TRUE)))
+d <- decide_correction(0.1, c(phase1 = -0.03), baseline_p = 0.01)
+test("R03 only a negative candidate keeps the uncorrected table",
+     stopifnot(d$decision == "uncorrected_no_improvement", is.na(d$choice)))
+d <- decide_correction(0.1, c(phase1 = 0.05), baseline_p = 0.01, metric = "PERMANOVA batch R2, evaluation mode terms_batch_last")
+test("R03 the metric used is recorded", stopifnot(grepl("[metric: PERMANOVA batch R2, evaluation mode terms_batch_last]", d$reason, fixed = TRUE),
+                                               identical(d$metric, "PERMANOVA batch R2, evaluation mode terms_batch_last")))
 
 # ---------------------------------------------------------------- run_auto_phase with injected fits
 # The real control flow runs; fitting and PERMANOVA return scripted values in call order.
@@ -100,6 +116,22 @@ capture.output(r <- run_auto_phase(tab40, meta40, "batch", "age", tempdir(), 0.2
 test("mixed modes: all candidates re-evaluated under one mode before choosing",
      stopifnot(r$decision == "corrected", r$phase_used == 3, r$final_r2 == 0.1,
                grepl("re-evaluated with terms_batch_last", r$decision_reason)))
+
+# Review R03: after the modes are harmonised the baseline gate is applied to the re-evaluated baseline.
+mode_calls <- 0L
+evaluate_batch_effect <<- function(data, meta, batch_col, covariates, mode = NULL) {
+  if (identical(mode, "terms_batch_last")) {
+    v <- if (all(data == 1L)) 0.2 else 0.1
+    return(list(batch_r2 = v, batch_p = if (all(data == 1L)) 0.4 else 0.01, covariate_r2 = 0.1,
+                mode = "terms_batch_last", full_result = NULL))
+  }
+  mode_calls <<- mode_calls + 1L
+  list(batch_r2 = c(0.2, 0.05)[mode_calls], batch_p = 0.01, covariate_r2 = 0.1,
+       mode = c("margin", "terms_batch_last")[mode_calls], full_result = NULL)
+}
+capture.output(r <- run_auto_phase(tab40, meta40, "batch", "age", tempdir(), 0.25))
+test("R03 baseline gate re-assessed after the mode change (re-evaluated p = 0.4)",
+     stopifnot(r$decision == "uncorrected_no_batch_effect", grepl("evaluation mode terms_batch_last", r$decision_reason)))
 
 # ---------------------------------------------------------------- correction cohort: controls and mixed types
 set.seed(1)

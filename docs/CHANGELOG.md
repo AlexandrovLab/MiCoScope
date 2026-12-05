@@ -2,6 +2,12 @@
 
 Not yet released; these are the changes since the last tagged state of `main`.
 
+- **Batch correction needs a valid significance gate and interpretable R² (review R03); can change
+  batch-correction decisions.** A missing baseline p no longer lets correction proceed (it is
+  `uncorrected_not_evaluable`); a candidate with a negative R² is never selected; every decision passes
+  the baseline p as re-evaluated in the candidates' PERMANOVA mode, so the gate is re-checked after a
+  mode change; the reason in `BATCH_CORRECTION_STATUS.tsv` names the metric used.
+
 - **One pangenome index list for mapping, the launch check and `-resume` (review T15).** Mapping used
   every `.mmi` at any depth while the resume fingerprint stopped three levels down (and the launch
   check looked only at the top folder). All three now use `Provenance.pangenomeIndexes()`; changing,
@@ -26,7 +32,7 @@ Not yet released; these are the changes since the last tagged state of `main`.
   the pinned copies inside humann3_env, so earlier HUMAnN runs used the bundled pair. Found by the
   tool-version check on a public-data run (1 Dec). The pinned pair now comes from a separate
   `humann_aligners_env`, passed to HUMAnN and MetaPhlAn by full path; the check verifies both environments.
-- **Nextflow 26.10.7 supported (review D14).** The integration suite passes under the previous pin and
+- **Nextflow 26.10.7 recommended (review D14).** The integration suite passes under the previous pin and
   26.10.7 (189/189 each) after the FastQC per-sample folder moved to `saveAs`.
 
 - **The HUMAnN-only MetaPhlAn profile uses vJun23_202403 (review D04); changes only HUMAnN runs.**
