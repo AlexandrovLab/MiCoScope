@@ -579,7 +579,9 @@ def write_bracken_components(inputs: Path, output: Path) -> None:
         writer = csv.writer(handle, delimiter="\t", lineterminator="\n")
         writer.writerow(header)
         for suffix, rank in ((".bracken.G.report.txt", "genus"), (".bracken.S.report.txt", "species")):
-            for path in sorted(inputs.rglob(f"*{suffix}")):
+            # By sample name, not full path: staged inputs sit in per-run directories whose names vary,
+            # which reordered the rows between otherwise identical runs.
+            for path in sorted(inputs.rglob(f"*{suffix}"), key=lambda p: (sample_of(p, suffix), str(p))):
                 sample = sample_of(path, suffix)
                 for name, taxid, assigned, added, estimated in _bracken_component_rows(path):
                     fraction = f"{added / estimated:.4f}" if estimated else NA

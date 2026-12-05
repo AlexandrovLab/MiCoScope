@@ -322,6 +322,16 @@ class BrackenComponentTests(unittest.TestCase):
         with out.open() as fh:
             return list(csv.DictReader(fh, delimiter="\t"))
 
+    def test_rows_ordered_by_sample_not_staging_folder(self):
+        # Staged inputs sit in per-run folders whose names vary; the row order must not follow them.
+        rep = ("name\ttaxonomy_id\ttaxonomy_lvl\tkraken_assigned_reads\tadded_reads\tnew_est_reads\t"
+               "fraction_total_reads\nTaxA\t1\tS\t5\t5\t10\t1.0\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            for sample, folder in (("B_sample", "aaa"), ("A_sample", "zzz")):
+                (Path(tmp) / folder).mkdir()
+                (Path(tmp) / folder / f"{sample}.bracken.S.report.txt").write_text(rep)
+            self.assertEqual([r["sample"] for r in self.components(tmp)], ["A_sample", "B_sample"])
+
     def test_three_counts_fraction_and_consistency(self):
         with tempfile.TemporaryDirectory() as tmp:
             write_bracken(Path(tmp), "S1", "S", ["Escherichia coli", "Zero taxon"],
