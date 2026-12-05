@@ -6,7 +6,7 @@ Not yet released; these are the changes since the last tagged state of `main`.
   The bioconda humann 3.9 package ships its own bowtie2 2.2.3 and DIAMOND 2.0.15, which overwrote
   the pinned copies inside humann3_env, so earlier HUMAnN runs used the bundled pair. Found by the
   tool-version check on a public-data run (1 Dec). The pinned pair now comes from a separate
-  `humann_aligners_env`, first on PATH in the humann3 task; the check verifies both environments.
+  `humann_aligners_env`, passed to HUMAnN and MetaPhlAn by full path; the check verifies both environments.
 - **Nextflow 26.10.7 supported (review D14).** The integration suite passes under the previous pin and
   26.10.7 (189/189 each) after the FastQC per-sample folder moved to `saveAs`.
 

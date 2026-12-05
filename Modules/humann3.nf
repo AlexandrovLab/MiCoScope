@@ -3,8 +3,9 @@ nextflow.enable.dsl=2
 // The bioconda humann 3.9 package ships its own bowtie2 2.2.3 and diamond 2.0.15 in bin/, and they
 // overwrite the pinned bowtie2/diamond when conda links humann3_env (found 1 Dec 2026 by the
 // tool-version check on public data). This task builds humann_aligners_env, which holds only the
-// pinned pair, once per run and reports its prefix; humann3 puts that bin/ first on PATH, so
-// HUMAnN, the MetaPhlAn it may call, and the version check all see the pinned binaries.
+// pinned pair, once per run and reports its prefix. humann3 names the two binaries explicitly
+// (--bowtie2, --diamond, and MetaPhlAn's --bowtie2_exe) instead of putting that bin/ on PATH: the
+// env also carries its own python and perl, which would shadow HUMAnN's (seen 3 Dec 2026).
 // The prefix lives in the shared conda cache, which every task already reads its env from.
 process humann_aligners {
     tag 'bowtie2+diamond'
@@ -55,7 +56,6 @@ process humann3 {
     def profile_arg = taxonomic_profile ? "--taxonomic-profile \"${taxonomic_profile}\"" : ""
 
     """
-    export PATH="${aligners}/bin:\$PATH"
     ${ToolVersions.record(task, params, 'humann metaphlan')}
     ${ToolVersions.recordFrom(task, params, params.humann_aligners_env, aligners, 'bowtie2 diamond')}
     out1="${SAMPLE_NAME}_genefamilies.tsv"
@@ -71,7 +71,9 @@ process humann3 {
         --search-mode uniref90 \\
         --nucleotide-database ${params.humann3_nucleotide_db} \\
         --protein-database ${params.humann3_protein_db} \\
-        --metaphlan-options "--bowtie2db ${Mpa.humannDbDir(params)} -x ${Mpa.humannIndex(params)}" \\
+        --metaphlan-options "--bowtie2db ${Mpa.humannDbDir(params)} -x ${Mpa.humannIndex(params)} --bowtie2_exe ${aligners}/bin/bowtie2" \\
+        --bowtie2 ${aligners}/bin \\
+        --diamond ${aligners}/bin \\
         --output . \\
         --output-basename ${SAMPLE_NAME} \\
         --threads ${task.cpus} \\
