@@ -2,6 +2,11 @@
 
 Not yet released; these are the changes since the last tagged state of `main`.
 
+- **Low-score rescue survival counts parse strictly (review T13).** A truncated record, missing `+`
+  line or sequence/quality length mismatch now stops the task instead of being counted. Names are
+  counted with multiplicity and never more often than they were rescued; repeats are reported in
+  the new `low_as_duplicate_names` column.
+
 - **Concurrent validation-reference builds cannot clobber each other's downloads (review T09).** Each
   download writes its own temporary file, is checked (gzip, and NCBI's md5checksums.txt where it lists
   the file) and is renamed into place atomically, under a per-genome lock with a re-check inside it.

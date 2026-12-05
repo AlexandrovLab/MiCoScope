@@ -123,7 +123,9 @@ All `NA` for FASTQ input.
 
 With the rescue on, `extracted_unmapped_records` keeps its meaning (FLAG 4 only) and
 `reads_raw` (the reads entering fastp) is `extracted_unmapped_records + low_as_reads_extracted`.
-The per-sample survival rows are also written to `QC_SUMMARY/low_as_survival/<sample>.low_as_survival.tsv`,
+The per-sample survival rows are also written to `QC_SUMMARY/low_as_survival/<sample>.low_as_survival.tsv`
+(with `low_as_duplicate_names`: read names repeated in the rescued list or beyond it downstream; a name never
+counts as surviving more often than it was rescued, and a truncated or malformed FASTQ/FASTA stops the task),
 and `RUN_REPORT.txt` gets a counts-only *LOW-SCORE RESCUE* section (inputs per mode and reason, upstream
 aligners, rescued reads summed per stage).
 

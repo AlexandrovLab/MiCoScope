@@ -524,7 +524,8 @@ class Survival(unittest.TestCase):
                     fh.write(f"@{name} comment\nACGT\n+\nIIII\n")
             (d / "cls.fasta").write_text(">r1/2 kraken:taxid|3001\nACGT\n>flag4_a/1\nACGT\n")
             row = LSR.survival(d / "ids.txt.gz", d / "dep.fastq.gz", d / "cls.fasta", "S")
-            self.assertEqual(row, {"sample": "S", "low_as_reads_after_depletion": 3, "low_as_reads_classified": 1})
+            self.assertEqual(row, {"sample": "S", "low_as_reads_after_depletion": 3, "low_as_reads_classified": 1,
+                                   "low_as_duplicate_names": 0})
             self.assertEqual(LSR.survival(d / "ids.txt.gz", d / "dep.fastq.gz", None, "S")["low_as_reads_classified"], "NA")
 
     def test_empty_inputs(self):
@@ -537,6 +538,62 @@ class Survival(unittest.TestCase):
             (d / "cls.fasta").write_text("")
             row = LSR.survival(d / "ids.txt.gz", d / "dep.fastq.gz", d / "cls.fasta", "S")
             self.assertEqual((row["low_as_reads_after_depletion"], row["low_as_reads_classified"]), (0, 0))
+
+
+class SurvivalStrictParsing(unittest.TestCase):
+    """Review T13: malformed or truncated FASTQ/FASTA fails; repeated names never inflate survival."""
+
+    def run_case(self, fastq_text, fasta_text=None, ids="r1/1\nr2\n"):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            with gzip.open(d / "ids.txt.gz", "wt") as fh:
+                fh.write(ids)
+            with gzip.open(d / "dep.fastq.gz", "wt") as fh:
+                fh.write(fastq_text)
+            cls = None
+            if fasta_text is not None:
+                cls = d / "cls.fasta"
+                cls.write_text(fasta_text)
+            return LSR.survival(d / "ids.txt.gz", d / "dep.fastq.gz", cls, "S")
+
+    def test_truncated_record_fails(self):
+        for text in ("@r1/1\nACGT\n", "@r1/1\nACGT\n+\n", "@r1/1\n"):
+            with self.subTest(repr(text)), self.assertRaisesRegex(ValueError, "truncated"):
+                self.run_case("@r2\nACGT\n+\nIIII\n" + text)
+
+    def test_missing_plus_line_fails(self):
+        with self.assertRaisesRegex(ValueError, "'\\+'"):
+            self.run_case("@r1/1\nACGT\nIIII\n@r2\n")
+
+    def test_length_mismatch_fails(self):
+        with self.assertRaisesRegex(ValueError, "lengths differ"):
+            self.run_case("@r1/1\nACGT\n+\nIII\n")
+
+    def test_bad_header_fails(self):
+        with self.assertRaisesRegex(ValueError, "'@'"):
+            self.run_case("@r2\nACGT\n+\nIIII\nr1/1\nACGT\n+\nIIII\n")
+
+    def test_truncated_fasta_fails(self):
+        with self.assertRaisesRegex(ValueError, "no sequence"):
+            self.run_case("@r1/1\nACGT\n+\nIIII\n", fasta_text=">r1/1 kraken:taxid|1\nACGT\n>r2\n")
+
+    def test_wrapped_fasta_is_read(self):
+        row = self.run_case("@r1/1\nACGT\n+\nIIII\n", fasta_text=">r1/1\nAC\nGT\n>r2\nACGT\n")
+        self.assertEqual(row["low_as_reads_classified"], 2)
+
+    def test_duplicate_names_never_exceed_rescued(self):
+        # r1/1 rescued once but present twice downstream; r2 appears once; x is not rescued.
+        dep = "".join(f"@{n}\nACGT\n+\nIIII\n" for n in ("r1/1", "r1/1", "r2", "x"))
+        row = self.run_case(dep, fasta_text=">r1/1\nACGT\n>r1/1\nACGT\n")
+        self.assertEqual(row["low_as_reads_after_depletion"], 2)
+        self.assertEqual(row["low_as_reads_classified"], 1)
+        self.assertEqual(row["low_as_duplicate_names"], 2)
+        self.assertLessEqual(row["low_as_reads_after_depletion"], 2)    # never above the 2 rescued
+
+    def test_name_rescued_twice_counts_twice(self):
+        dep = "".join(f"@{n}\nACGT\n+\nIIII\n" for n in ("r1/1", "r1/1"))
+        row = self.run_case(dep, ids="r1/1\nr1/1\n")
+        self.assertEqual((row["low_as_reads_after_depletion"], row["low_as_duplicate_names"]), (2, 1))
 
 
 # ------------------------------------------------------------------ QC summary and run record

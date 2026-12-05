@@ -31,6 +31,7 @@ Two subcommands, both counts/metadata only (no sequence is read or written):
 from __future__ import annotations
 
 import argparse
+import collections
 import csv
 import gzip
 import re
@@ -58,7 +59,7 @@ REASONS = {
 }
 DECISION_FIELDS = ["sample", "upstream_aligner", "upstream_aligner_version",
                    "upstream_bwa_min_score", "low_as_mode", "low_as_mode_reason"]
-SURVIVAL_FIELDS = ["sample", "low_as_reads_after_depletion", "low_as_reads_classified"]
+SURVIVAL_FIELDS = ["sample", "low_as_reads_after_depletion", "low_as_reads_classified", "low_as_duplicate_names"]
 
 BWA_PROGRAMS = ("bwa", "bwa-mem2")
 KNOWN_ALIGNERS = ("bwa", "bwa-mem2", "star", "minimap2", "bowtie2", "bowtie", "hisat2",
@@ -173,7 +174,12 @@ def explain(row: dict) -> str:
 
 
 def read_names(path: Path):
-    """Read names from FASTQ (every 4th line) or FASTA ('>' lines), gzip or plain; first token."""
+    """Read names from FASTQ or FASTA, gzip or plain; first token of each header (review T13).
+
+    Strict: a FASTQ record is exactly header '@', sequence, '+' line, quality of the sequence's
+    length; a FASTA header ('>') must be followed by a sequence line. A truncated or malformed file
+    raises ValueError instead of being counted up to the point it broke.
+    """
     with path.open("rb") as probe:
         opener = gzip.open if probe.read(2) == b"\x1f\x8b" else open
     with opener(path, "rt") as handle:
@@ -181,35 +187,71 @@ def read_names(path: Path):
         if not first:
             return
         if first.startswith(">"):
-            yield first[1:].split(maxsplit=1)[0] if first[1:].strip() else ""
-            for line in handle:
-                if line.startswith(">"):
-                    yield line[1:].split(maxsplit=1)[0] if line[1:].strip() else ""
+            header, rec = first, 1
+            while header:
+                name = header[1:].split(maxsplit=1)[0] if header[1:].strip() else ""
+                if not name:
+                    raise ValueError(f"{path.name}: FASTA record {rec} has an empty name")
+                seq = handle.readline()
+                if not seq or seq.startswith(">") or not seq.strip():
+                    raise ValueError(f"{path.name}: FASTA record {rec} has no sequence (truncated?)")
+                yield name
+                header = handle.readline()
+                while header and not header.startswith(">"):    # wrapped sequence lines
+                    header = handle.readline()
+                rec += 1
             return
-        line_no = 0
-        line = first
-        while line:
-            if line_no % 4 == 0:
-                if not line.startswith("@"):
-                    raise ValueError(f"{path.name}: not FASTQ at record {line_no // 4 + 1}")
-                yield line[1:].split(maxsplit=1)[0] if line[1:].strip() else ""
-            line_no += 1
-            line = handle.readline()
+        header, rec = first, 1
+        while header:
+            seq, plus, qual = handle.readline(), handle.readline(), handle.readline()
+            if not header.startswith("@"):
+                raise ValueError(f"{path.name}: FASTQ record {rec}: header does not start with '@'")
+            if not qual:
+                raise ValueError(f"{path.name}: FASTQ record {rec}: truncated (fewer than 4 lines)")
+            if not plus.startswith("+"):
+                raise ValueError(f"{path.name}: FASTQ record {rec}: third line does not start with '+'")
+            if len(seq.rstrip("\r\n")) != len(qual.rstrip("\r\n")):
+                raise ValueError(f"{path.name}: FASTQ record {rec}: sequence and quality lengths differ")
+            name = header[1:].split(maxsplit=1)[0] if header[1:].strip() else ""
+            if not name:
+                raise ValueError(f"{path.name}: FASTQ record {rec} has an empty name")
+            yield name
+            header = handle.readline()
+            rec += 1
+
+
+def _surviving(names, wanted: collections.Counter):
+    """(rescued reads found, surplus repeats): a name counts at most as often as it was rescued."""
+    seen = collections.Counter(n for n in names if n in wanted)
+    found = sum(min(c, wanted[n]) for n, c in seen.items())
+    surplus = sum(max(0, c - wanted[n]) for n, c in seen.items())
+    return found, surplus
 
 
 def survival(ids: Path, depleted: Path, classified: Path | None, sample: str) -> dict:
-    wanted = set()
+    """Rescued reads still present after host depletion and among KrakenUniq's classified reads.
+
+    A read is its name as `samtools fastq -N` wrote it, mate suffix included (/1, /2). Names are
+    counted with multiplicity, not as a set, and a name never counts more often than it was rescued,
+    so survival cannot exceed the rescued count. Repeated names, in the rescued list or beyond it
+    downstream, are counted in low_as_duplicate_names (review T13).
+    """
+    wanted = collections.Counter()
     with gzip.open(ids, "rt") as handle:
         for line in handle:
             name = line.rstrip("\n")
             if name:
-                wanted.add(name)
-    after = sum(1 for name in read_names(depleted) if name in wanted)
+                wanted[name] += 1
+    dup = sum(c - 1 for c in wanted.values() if c > 1)
+    after, extra = _surviving(read_names(depleted), wanted)
+    dup += extra
     if classified is None:
         hit = NA
     else:
-        hit = sum(1 for name in read_names(classified) if name in wanted)
-    return {"sample": sample, "low_as_reads_after_depletion": after, "low_as_reads_classified": hit}
+        hit, extra = _surviving(read_names(classified), wanted)
+        dup += extra
+    return {"sample": sample, "low_as_reads_after_depletion": after, "low_as_reads_classified": hit,
+            "low_as_duplicate_names": dup}
 
 
 def write_row(path: Path, fields: list[str], row: dict) -> None:
@@ -265,6 +307,9 @@ def main() -> int:
     write_row(a.output, SURVIVAL_FIELDS, row)
     print(f"lowAsSurvival: {a.sample}: {row['low_as_reads_after_depletion']} rescued reads after "
           f"host depletion, {row['low_as_reads_classified']} classified", file=sys.stderr)
+    if row["low_as_duplicate_names"]:
+        print(f"WARNING: lowAsSurvival: {a.sample}: {row['low_as_duplicate_names']} repeated read name(s); "
+              "each name counted at most as often as it was rescued", file=sys.stderr)
     return 0
 
 
