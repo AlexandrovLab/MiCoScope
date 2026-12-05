@@ -30,9 +30,11 @@ Outputs (in --out_dir):
                                assembly_level, refseq_category, md5, url, source summary date,
                                filed_label, ani_action, ani_score_own, ani_best_label, ani_score_best
   missing_species.tsv          species that got no genome, and why
+  failed_downloads.tsv         every genome download that failed, and why (a species can lose some
+                               of its genomes and still be built: this records the partial build)
 The run fails if more than --max_missing_frac of species got no genome.
 """
-import argparse, collections, concurrent.futures as cf, csv, datetime as dt, gzip, hashlib, os, random, shutil
+import argparse, collections, concurrent.futures as cf, csv, datetime as dt, errno, fcntl, gzip, hashlib, os, random, shutil
 import subprocess, sys, tempfile, time, urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -46,26 +48,88 @@ T2T_URL = ("https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/009/914/755/GCF_0099147
 LEVEL_RANK = {"Complete Genome": 0, "Chromosome": 1, "Scaffold": 2, "Contig": 3}
 
 
-def fetch(url, dest, tries=4):
-    """Download url -> dest atomically, verifying gzip integrity for .gz files."""
-    tmp = dest + ".part"
-    for i in range(tries):
+# dest -> why its download failed; written to failed_downloads.tsv (review T09).
+FETCH_ERRORS = {}
+
+
+def _lock(fh):
+    """Exclusive lock on fh; False when the filesystem does not support locking."""
+    try:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        return True
+    except OSError as e:
+        if e.errno in (errno.ENOSYS, errno.EOPNOTSUPP, errno.ENOLCK, errno.EINVAL):
+            return False
+        raise
+
+
+def fetch(url, dest, tries=4, want_md5=None, retry_wait=5):
+    """Download url -> dest so that no process ever reads or publishes a partial file (review T09).
+
+    Builders that share the genome cache can ask for the same file at once. Each attempt writes its
+    own temporary file in dest's directory (unique name, same filesystem, so the final os.replace is
+    atomic), checks gzip integrity for .gz files and, when want_md5 is given (NCBI's
+    md5checksums.txt), the md5, and only then renames it to dest. A per-file lock (dest + '.lock')
+    serialises builders, and dest is re-checked inside the lock, so a file another builder just
+    published is used rather than downloaded again. On a filesystem without locking the unique
+    temporary names and atomic rename still keep partial files out; only the duplicate download
+    remains. Lock files are left in place: removing one while another builder waits on it would
+    let a third builder take a different lock on a new file of the same name.
+    """
+    os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
+    err = None
+    with open(dest + ".lock", "a") as lk:
+        locked = _lock(lk)
         try:
-            with urllib.request.urlopen(url, timeout=120) as r, open(tmp, "wb") as out:
-                shutil.copyfileobj(r, out, 1 << 20)
-            if dest.endswith(".gz"):
-                with gzip.open(tmp, "rb") as fh:
-                    while fh.read(1 << 22):
-                        pass
-            os.replace(tmp, dest)
-            return True
-        except Exception as e:                       # noqa: BLE001 - network: retry anything
-            err = e
-            time.sleep(5 * (i + 1))
-    if os.path.exists(tmp):
-        os.remove(tmp)
+            if os.path.exists(dest) and (want_md5 is None or md5(dest) == want_md5):
+                FETCH_ERRORS.pop(dest, None)
+                return True
+            for i in range(tries):
+                fd, tmp = tempfile.mkstemp(prefix=os.path.basename(dest) + ".", suffix=".part",
+                                           dir=os.path.dirname(dest) or ".")
+                try:
+                    with os.fdopen(fd, "wb") as out, urllib.request.urlopen(url, timeout=120) as r:
+                        shutil.copyfileobj(r, out, 1 << 20)
+                    if dest.endswith(".gz"):
+                        with gzip.open(tmp, "rb") as fh:
+                            while fh.read(1 << 22):
+                                pass
+                    if want_md5 is not None:
+                        got = md5(tmp)
+                        if got != want_md5:
+                            raise ValueError(f"md5 {got} does not match the source's {want_md5}")
+                    os.replace(tmp, dest)
+                    FETCH_ERRORS.pop(dest, None)
+                    return True
+                except Exception as e:                   # noqa: BLE001 - network: retry anything
+                    err = e
+                    time.sleep(retry_wait * (i + 1))
+                finally:
+                    if os.path.exists(tmp):
+                        os.remove(tmp)
+        finally:
+            if locked:
+                fcntl.flock(lk, fcntl.LOCK_UN)
+    FETCH_ERRORS[dest] = f"failed after {tries} tries: {err}"
     print(f"WARN: download failed after {tries} tries: {url} ({err})", file=sys.stderr)
     return False
+
+
+def source_md5(url, tries=2):
+    """The md5 NCBI lists for url's file in the assembly folder's md5checksums.txt, or None when the
+    list cannot be read or does not name the file (the download is then checked by gzip only)."""
+    folder, leaf = url.rsplit("/", 1)
+    for i in range(tries):
+        try:
+            with urllib.request.urlopen(folder + "/md5checksums.txt", timeout=60) as r:
+                for line in r.read().decode("utf-8", "replace").splitlines():
+                    parts = line.split()
+                    if len(parts) == 2 and parts[1].lstrip("./") == leaf:
+                        return parts[0].lower()
+            return None
+        except Exception:                                # noqa: BLE001 - optional check
+            time.sleep(2 * (i + 1))
+    return None
 
 
 def md5(path):
@@ -289,7 +353,8 @@ def main(argv=None):
     todo = [(url, dest) for _, _, url, dest, _ in plan if not os.path.exists(dest)]
     print(f"{len(species)} species, {len(plan)} genomes planned, {len(todo)} to download")
     with cf.ThreadPoolExecutor(max_workers=a.threads) as ex:
-        ok = dict(zip([d for _, d in todo], ex.map(lambda t: fetch(*t), todo)))
+        ok = dict(zip([d for _, d in todo],
+                      ex.map(lambda t: fetch(t[0], t[1], want_md5=source_md5(t[0])), todo)))
 
     t2t = os.path.join(a.cache_dir, "T2T-CHM13v2.0.fna.gz")
     if not os.path.exists(t2t) and not fetch(T2T_URL, t2t):
@@ -393,6 +458,11 @@ def main(argv=None):
                   f"reference genome\t{md5(t2t)}\t{T2T_URL}\tNA\t{HUMAN_LABEL}\tNA\tNA\tNA\tNA\n")
     fna.close(); labels.close()
 
+    with open(os.path.join(a.out_dir, "failed_downloads.tsv"), "w") as out:
+        out.write("label\taccession\turl\treason\n")
+        for s_, r_, url_, dest_, _ in plan:
+            if dest_ in FETCH_ERRORS:
+                out.write(f"{s_['label']}\t{r_['assembly_accession']}\t{url_}\t{FETCH_ERRORS[dest_]}\n")
     with open(os.path.join(a.out_dir, "missing_species.tsv"), "w") as out:
         out.write("label\tspecies\ttaxid\treason\n")
         for s, why in missing:

@@ -2,6 +2,11 @@
 
 Not yet released; these are the changes since the last tagged state of `main`.
 
+- **Concurrent validation-reference builds cannot clobber each other's downloads (review T09).** Each
+  download writes its own temporary file, is checked (gzip, and NCBI's md5checksums.txt where it lists
+  the file) and is renamed into place atomically, under a per-genome lock with a re-check inside it.
+  Every failed download is listed in `failed_downloads.tsv`, kept with the cached reference.
+
 - **Sample IDs must start with a letter or digit (review T12).** `--help`, `-sample`, `.` or `.hidden`
   were accepted and become file names and command arguments. One rule (`lib/SampleId.groovy`, at most
   128 characters) now applies on both the full and the host-depleted input routes.
