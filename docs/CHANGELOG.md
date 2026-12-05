@@ -2,6 +2,9 @@
 
 Not yet released; these are the changes since the last tagged state of `main`.
 
+- **FastQC 0.13.0 and MultiQC 1.35 (reviews D08, D09).** QC reports only; lockfiles re-solved
+  (`fastqc_env`, `multiqc_env`).
+
 - **Batch correction needs a valid significance gate and interpretable R² (review R03); can change
   batch-correction decisions.** A missing baseline p no longer lets correction proceed (it is
   `uncorrected_not_evaluable`); a candidate with a negative R² is never selected; every decision passes

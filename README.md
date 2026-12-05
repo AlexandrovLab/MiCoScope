@@ -34,7 +34,7 @@ a provenance record of the exact code, parameters, databases and environments us
 
 ### 1. Requirements
 
-- Nextflow **>= 24.10.0** with Java 17+ (verified on 24.10.0 and 26.04.6)
+- Nextflow **>= 24.10.0** with Java 17+; **26.10.7 recommended** (the full integration suite passes on it, Dec 2026)
 - Conda or Mamba. Nextflow builds each tool's environment from its exact lockfile in
   `conda_envs/lock/` on first use.
 

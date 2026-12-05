@@ -3,6 +3,16 @@
 Every conda environment runs from an exact lockfile (`conda_envs/lock/<env>.linux-64.txt`,
 `conda list --explicit --md5`). The `.yml` files are the human-readable source the lockfiles are solved from.
 
+## Updated 2026-12-05 (reviews D08, D09, D14)
+
+| Tool | Before | Now | Release environments |
+|---|---|---|---|
+| FastQC | 0.12.1 | 0.13.0 | fastqc_env (after the T11 per-sample naming fix) |
+| MultiQC | 1.26 | 1.35 | multiqc_env |
+| Nextflow (recommended) | 26.04.6 | 26.10.7 | runner; minimum stays >= 24.10.0. The integration suite passes on 26.10.7 (189/189) |
+
+QC reports only: no taxonomic or abundance output depends on FastQC or MultiQC.
+
 ## Updated 2026-11-29 (PR-E)
 
 | Tool | Before | Now | Release environments |
