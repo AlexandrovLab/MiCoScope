@@ -2,6 +2,9 @@
 
 Not yet released; these are the changes since the last tagged state of `main`.
 
+- **skani 0.4.0 in the validation environment (review D06).** Same 91 pairs, identical ANI and the same
+  dedup / anchor / group decisions as 0.3.1 on 20 public genomes.
+
 - **What a default call means is stated with the outputs (review S30).** `consensus_status.tsv` gains an
   `evidence` line (pass-through: Bracken estimates only; consensus: cohort-level genus agreement, species
   are Bracken estimates, no alignment check unless validation ran), and the README has a section on it.
