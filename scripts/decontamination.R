@@ -471,7 +471,7 @@ per_taxon_prevalence <- function(counts, is_neg) {
 }
 if (length(evaluated_taxa) == 1L || (length(evaluated_taxa) > 0L && args$zero_total_policy == "keep")) {
   if (is.null(prevalence_test)) {
-    stopf("decontam %s has no internal isContaminantPrevalence(); per-taxon prevalence scoring cannot run. Pin decontam 1.22.0",
+    stopf("decontam %s has no internal isContaminantPrevalence(); per-taxon prevalence scoring cannot run. Use the pinned decontam (1.30.0, conda_envs/lock/decontam_env.linux-64.txt)",
           as.character(packageVersion("decontam")))
   }
   check_counts <- rbind(t1 = c(10, 20, 0, 30, 4, 0, 7, 0), t2 = c(0, 5, 8, 0, 9, 6, 0, 3),
