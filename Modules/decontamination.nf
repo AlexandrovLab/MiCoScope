@@ -87,7 +87,7 @@ process Decontamination {
         --zero_total_policy "${params.decontam_zero_total_policy}" \\
         --unevaluable_policy "${params.decontam_unevaluable_policy}" \\
         --remove_taxa "${params.decontam_remove_taxa}" \\
-        --min_library ${params.decontam_min_library} ${unknown_arg} ${library_arg} ${known_arg}
+        --min_library ${params.decontam_min_library} --min_depth ${params.decontam_min_depth} ${unknown_arg} ${library_arg} ${known_arg}
     """
 }
 

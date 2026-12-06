@@ -130,6 +130,41 @@ class ZeroTotalBehaviour(unittest.TestCase):
         cmd = [c for c in cmd if c != "--no_lib"]
         return subprocess.run(cmd, cwd=self.dir, capture_output=True, text=True)
 
+    def _status(self):
+        with open(f"{self.dir}/t.sample_validation.tsv") as fh:
+            return {r["sample_id"]: (r["final_status"], r["reason"]) for r in csv.DictReader(fh, delimiter="\t")}
+
+    def test_s16_min_depth_applies_to_every_sample(self):
+        """Review S16: S5 (all-zero) and S7 (with detections) both have 20 Bracken reads. --min_library
+        excludes only the all-zero one; --min_depth excludes both. Boundary 999/1000/1001 on S8/S9/S10."""
+        with open(f"{self.dir}/lib_depth.tsv", "w") as f:
+            f.write("sample\tbracken_genus_total\tbracken_species_total\n")
+            sizes = {"S5": 20, "S7": 20, "S8": 999, "S9": 1000, "S10": 1001}
+            for i in range(1, 13):
+                f.write(f"S{i}\t{sizes.get(f'S{i}', 5000)}\t0\n")
+        r = self.run_r("--library_table", "lib_depth.tsv")
+        self.assertEqual(r.returncode, 0, r.stderr[-800:])
+        st = self._status()
+        self.assertEqual(st["S5"], ("excluded", "insufficient_library"))
+        self.assertEqual(st["S7"][0], "included")                       # the old asymmetry, default off
+        for f in [x for x in __import__("os").listdir(self.dir) if x.startswith("t.") or x == "decontamination_plots"]:
+            __import__("shutil").rmtree(f"{self.dir}/{f}") if f == "decontamination_plots" or f.endswith("decontam_report") \
+                else __import__("os").remove(f"{self.dir}/{f}")
+        r = self.run_r("--library_table", "lib_depth.tsv", "--min_depth", "1000", "--min_total_per_batch", "3")
+        self.assertEqual(r.returncode, 0, r.stderr[-800:])
+        st = self._status()
+        self.assertEqual(st["S5"], ("excluded", "insufficient_library"))  # all-zero keeps its reason
+        self.assertEqual(st["S7"], ("excluded", "insufficient_depth"))
+        self.assertEqual(st["S8"], ("excluded", "insufficient_depth"))     # 999 < 1000
+        self.assertEqual(st["S9"][0], "included")                          # 1000 is enough
+        self.assertEqual(st["S10"][0], "included")
+        self.assertIn("min_depth", open(f"{self.dir}/t.run_manifest.tsv").read())
+
+    def test_s16_min_depth_needs_library_sizes(self):
+        r = self.run_r("--no_lib", "--allow_unknown_library", "--min_depth", "1000")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("--min_depth 1000 needs --library_table", r.stderr)
+
     def test_s14_status_grid_and_s15_fisher_bh(self):
         """Reviews S14/S15: per output taxon x batch test status and the untestable share; Fisher-combined p
         and BH q per taxon, reported only (the call is unchanged)."""

@@ -2,6 +2,11 @@
 
 Not yet released; these are the changes since the last tagged state of `main`.
 
+- **`--decontam_min_depth` applies a library minimum to every sample (review S16).** `--decontam_min_library`
+  only checks samples that are all-zero after `--decontam_min_abundance`, so of two equally shallow
+  libraries the one that kept a taxon stayed in the prevalence test. The new option (default 0, off)
+  excludes any sample below it as `insufficient_depth`; it needs the library-size table.
+
 - **`--save_intermediates true` also keeps KrakenUniq's per-read assignments** (`<sample>.krakenuniq.output.txt.gz`
   under `BRACKEN/`): the classified-reads file carries no taxid. Default runs are unchanged.
 

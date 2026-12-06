@@ -61,6 +61,9 @@ params.decontam_unevaluable_policy = "skip"
 // Minimum Bracken library for an all-zero sample to count as evidence of absence; below it the
 // sample is excluded as insufficient_library.
 params.decontam_min_library = 1000
+// Review S16: Bracken library minimum for EVERY sample (detections or not); below it a sample leaves the
+// prevalence test as insufficient_depth. 0 = off. Separate from --decontam_min_library (all-zero samples).
+params.decontam_min_depth = 0
 // A zero-total sample with unknown library size stops decontam unless this is set.
 params.decontam_allow_unknown_library = false
 // Per-batch eligibility floors (ver4).
@@ -700,6 +703,9 @@ workflow {
         }
         if (!params.decontam_min_library.toString().isNumber() || params.decontam_min_library.toString().toDouble() < 0) {
             error "--decontam_min_library must be a number >= 0"
+        }
+        if (!params.decontam_min_depth.toString().isNumber() || params.decontam_min_depth.toString().toDouble() < 0) {
+            error "--decontam_min_depth must be a number >= 0"
         }
         if (!(params.decontam_unevaluable_policy in ['skip', 'error'])) {
             error "--decontam_unevaluable_policy must be one of: skip, error"

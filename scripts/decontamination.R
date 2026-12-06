@@ -131,6 +131,9 @@ option_list <- list(
   # ABSENCE. Below it the sample could not have shown presence either way, so it is excluded
   # as insufficient_library and leaves the prevalence denominator (default 1000 reads).
   make_option("--min_library", type = "double", default = 1000),
+  # Review S16: a depth minimum applied to EVERY sample, whatever it detected (--min_library above
+  # applies only to samples that are all-zero after --min_abundance). 0 = off.
+  make_option("--min_depth", type = "double", default = 0),
   # A zero-total sample whose library size is unknown (no --library_table, or a missing row)
   # stops the run unless this is set.
   make_option("--allow_unknown_library", action = "store_true", default = FALSE),
@@ -345,13 +348,27 @@ if (args$zero_total_policy == "drop") {
   excluded_zero_samples <- insufficient_library_samples
 }
 kept_zero_samples <- setdiff(zero_total_samples, excluded_zero_samples)
+# Review S16: the same depth rule for every sample. Two equally shallow libraries were treated
+# differently when one happened to keep a taxon above --min_abundance and the other did not.
+if (!is.finite(args$min_depth) || args$min_depth < 0) stopf("--min_depth must be >= 0")
+insufficient_depth_samples <- character()
+if (args$min_depth > 0) {
+  if (is.null(library_totals)) {
+    stopf("--min_depth %g needs --library_table (bracken_library_sizes.tsv) to know each sample's depth", args$min_depth)
+  }
+  depth <- library_totals[sample_columns]
+  insufficient_depth_samples <- setdiff(sample_columns[!is.na(depth) & depth < args$min_depth], excluded_zero_samples)
+  cat(sprintf("INFO: --min_depth %g: %d sample(s) below it excluded as insufficient_depth%s\n",
+              args$min_depth, length(insufficient_depth_samples),
+              if (length(insufficient_depth_samples)) paste0(" [", collapse_values(insufficient_depth_samples), "]") else ""))
+}
 if (length(zero_total_samples) > 0L) {
   cat(sprintf("INFO: zero-total samples: %d (policy=%s): kept %d, excluded %d%s\n",
               length(zero_total_samples), args$zero_total_policy, length(kept_zero_samples),
               length(excluded_zero_samples),
               if (length(excluded_zero_samples)) paste0(" [", collapse_values(excluded_zero_samples), "]") else ""))
 }
-input_samples <- setdiff(names(sample_totals), excluded_zero_samples)
+input_samples <- setdiff(names(sample_totals), c(excluded_zero_samples, insufficient_depth_samples))
 missing_metadata <- setdiff(if (length(input_samples)) input_samples else sample_columns, metadata_ids)
 if (length(missing_metadata) > 0L) {
   stopf("OTU samples missing metadata: %s", collapse_values(missing_metadata))
@@ -726,6 +743,9 @@ for (i in seq_len(nrow(sample_validation))) {
   if (sample_id %in% excluded_zero_samples) {
     sample_validation$final_status[i] <- "excluded"
     sample_validation$reason[i] <- if (args$zero_total_policy == "drop") "zero_total_input" else "insufficient_library"
+  } else if (sample_id %in% insufficient_depth_samples) {
+    sample_validation$final_status[i] <- "excluded"
+    sample_validation$reason[i] <- "insufficient_depth"
   } else if (!(sample_id %in% sample_columns)) {
     sample_validation$final_status[i] <- "excluded"
     sample_validation$reason[i] <- "metadata_only"
@@ -918,7 +938,7 @@ manifest <- data.frame(
   key = c(
     "status", "analysis_status", "result_status", "result_reason", "prefix", "start_mode", "taxonomic_rank", "taxon_column", "sample_id_column",
     "batch_column", "type_column", "control_role", "positive_values", "control_values",
-    "unselected_type_policy", "zero_total_policy", "unevaluable_policy", "min_library",
+    "unselected_type_policy", "zero_total_policy", "unevaluable_policy", "min_library", "min_depth",
     "allow_unknown_library", "library_table_sha256",
     "threshold", "min_prevalence", "min_abundance",
     "min_batches", "min_total_per_batch", "min_positive_per_batch",
@@ -931,7 +951,7 @@ manifest <- data.frame(
     "completed", analysis_status, result_status, result_reason, args$prefix, args$start_mode, args$taxonomic_rank, args$taxon_column,
     args$sample_id_column, args$batch_column, args$type_column, args$control_role,
     paste(positive_values, collapse = ","), paste(control_values, collapse = ","),
-    args$unselected_type_policy, args$zero_total_policy, args$unevaluable_policy, args$min_library,
+    args$unselected_type_policy, args$zero_total_policy, args$unevaluable_policy, args$min_library, args$min_depth,
     args$allow_unknown_library,
     if (!is.null(args$library_table) && nzchar(args$library_table)) sha256_file(args$library_table) else "not_provided",
     args$threshold, args$min_prevalence,
