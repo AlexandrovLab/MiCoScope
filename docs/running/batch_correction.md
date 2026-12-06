@@ -187,7 +187,7 @@ See [batch setup and reproducibility](batch_setup_and_reproducibility.md) for th
 ## ConQuR compatibility build
 
 The batch lock pins ConQuR2.0 at upstream `ff233085cedc36a24382038067a4cece3e94e0a0`
-plus the separately identified `adonis2-terms-v1` patch (conda build `r43_1`) and vegan2.6-10.
+plus the separately identified `adonis2-terms-v1` patch (conda build `r45_2`, R 4.5.3) and vegan 2.7-5.
 The patch replaces the four PERMANOVA scorer calls used by `Tune_ConQuR` with
 `adonis2(method="bray", permutations=999, by="terms")` and named R2 extraction.
 Sequential evaluation preserves the legacy selection definition; this is not a new

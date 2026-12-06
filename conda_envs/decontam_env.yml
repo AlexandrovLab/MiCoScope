@@ -27,9 +27,14 @@ channels:
   - bioconda
   - nodefaults
 
+# Exact pins (R 4.5 stack, reviews D12/D13, 2026-12-06). The exact build is
+# conda_envs/lock/decontam_env.linux-64.txt, which Nextflow builds. scripts/decontamination.R calls
+# decontam's internal isContaminantPrevalence() and self-checks it against isContaminant() at run time;
+# 1.30.0 still has it and gives the same p-values as 1.22.0 on the synthetic fixtures.
 dependencies:
-  - r-base=4.3
-  - bioconductor-decontam=1.22.0
-  - bioconductor-phyloseq=1.46.0
-  - r-optparse=1.7.5
-  - r-digest=0.6.37
+  - r-base=4.5.3
+  - bioconductor-decontam=1.30.0
+  - bioconductor-phyloseq=1.54.2
+  - r-vegan=2.7_5
+  - r-optparse=1.9.1
+  - r-digest=0.6.39

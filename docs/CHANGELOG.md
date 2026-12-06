@@ -2,11 +2,17 @@
 
 Not yet released; these are the changes since the last tagged state of `main`.
 
+- **Decontamination and batch correction move to R 4.5.3 (reviews D12, D13).** decontam_env: decontam
+  1.22.0 -> 1.30.0, phyloseq 1.46.0 -> 1.54.2, vegan 2.7-5 (now pinned). batch_correction_env: vegan
+  2.6-10 -> 2.7-5 and every ConQuR dependency on its R 4.5 build; ConQuR (ivartb/ConQuR_par@ff233085 +
+  `adonis2-terms-v1`) and cqrReg 1.2.1 rebuilt for R 4.5 (`r45_2` / `r45_1` in `conda_envs/local_channel/`).
+  On the synthetic integration fixtures the outputs match the R 4.3.3 environments byte for byte, except a
+  1-ulp change in one `fisher_p` / `bh_q` value; see [tool versions](tool_versions.md). Nextflow builds both
+  environments again on the next run.
 - **The results-folder quarantine no longer grows on every resume (review T03 follow-up).** Each resume
   moved the previous results to `.micoscope-publication/quarantine/<attempt>/` and nothing removed them.
   Only the newest `--publication_keep_attempts` attempts (default 1) are kept; older ones are removed
   when a run starts. Changing the setting never blocks a resume.
-
 - **Every run writes `RUN_STATUS.txt` (VALID / INVALID / INCOMPLETE) next to `RUN_REPORT.txt` (review T14).**
   A failed provenance check used to leave Nextflow's exit status at 0; drivers can now require VALID
   (snippet in `docs/hpc.md`). A downstream-enforced release-validity record remains v1.1.
