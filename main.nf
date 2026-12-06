@@ -331,7 +331,7 @@ include { humann_aligners; humann3; merge_humann3 } from './Modules/humann3.nf'
 // Preprocessing modules (optional)
 include { Decontamination; aggregateDecontaminatedSpecies } from './Modules/decontamination.nf'
 include { ALIGNMENT_VALIDATION; compareDecontamLevels } from './Modules/alignment_validation.nf'
-include { BatchCorrection; PrepareBatchInput } from './Modules/batch_correction.nf'
+include { BatchCorrection; PrepareBatchInput; GenusFromCorrectedSpecies } from './Modules/batch_correction.nf'
 
 // ============================================================================
 // PARAMETER VALIDATION HELPERS
@@ -477,6 +477,9 @@ workflow BATCH_CORRECTION {
     main:
     PrepareBatchInput(input, depsOf(["${params.scripts}/prepare_batch_input.py", "${params.scripts}/count_tables.py"]))
     BatchCorrection(PrepareBatchInput.out.ready, depsOf([params.batch_corr_script, "${params.scripts}/batch_contract.R", "${params.scripts}/batch_reporting.R", "${params.scripts}/install_conqur.R"]))
+    // Review S23: genus = sum of the corrected species (the genus run stays as a sensitivity analysis).
+    GenusFromCorrectedSpecies(BatchCorrection.out.corrected_dir.filter { prefix, rank, dir -> rank == 'species' },
+                              depsOf(["${params.scripts}/genus_from_corrected_species.py"]))
     emit:
     skipped = PrepareBatchInput.out.skipped
     qc_status = BatchCorrection.out.qc_status

@@ -205,3 +205,11 @@ groups before, gone from one after) or `emerged_after`. The report's summed figu
 0, and the report also gives the per-class counts, the share of taxa moving by more than 1 log2 unit and
 the rank correlation of the effects before vs after, because a sum can hide opposing changes. All cutoffs
 are provisional. ConQuR's own tuning scores candidates on raw counts, not relative abundances.
+
+**Species and genus stay consistent (review S23).** Species and genus tables used to be corrected in two
+independent ConQuR runs; correction is non-linear, so a corrected genus count was not the sum of its
+corrected species, and the two runs could keep different samples. The primary genus table is now
+`<prefix>_genus_from_species/genus_from_corrected_species.tsv`: the table the species run sends
+downstream (`ConQuR_tuned.tsv`, or the uncorrected table when correction was declined) summed to genus,
+with exactly its samples (`genus_from_corrected_species.status.tsv` names the source). The independently
+corrected `<prefix>_genus/` run is kept as a sensitivity analysis.

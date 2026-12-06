@@ -2,6 +2,10 @@
 
 Not yet released; these are the changes since the last tagged state of `main`.
 
+- **Genus = sum of the corrected species (review S23).** New `<prefix>_genus_from_species/` output:
+  the species run's downstream table summed to genus, with its samples. The independently corrected
+  genus run stays as a labelled sensitivity analysis.
+
 - **Batch-correction report: per-taxon effect changes, lost taxa counted (reviews S21, S22).** The
   summed "kept" figure now counts a strong taxon gone from one group after correction as 0 instead of
   dropping it; the report adds attenuated / inflated / similar / sign-flip / lost / newly two-fold

@@ -66,6 +66,8 @@ process BatchCorrection {
           path("batch_correction_effect_sizes.tsv"),
           path("batch_correction_dispersion.tsv"), emit: corrected
     path("${rank}.batch_sample_status.tsv"), emit: qc_status
+    // The corrected/ folder with its rank, for the genus roll-up of the species run (review S23).
+    tuple val(prefix), val(rank), path("corrected", type: 'dir'), emit: corrected_dir
     // Current-run evidence for the cohort report's batch panel.
     path("${prefix}_${rank}.batch_report"), emit: report_evidence
 
@@ -148,5 +150,29 @@ process BatchCorrection {
         printf 'report_sha256.%s\\t%s\\n' "\$f" "\$(sha256sum "\$bundle/\$f" | cut -d' ' -f1)"
       done
     } > "\$bundle/manifest.tsv"
+    """
+}
+
+// Review S23: the primary genus table is the sum of the CORRECTED species table (the one the species run
+// sends downstream), with exactly its samples. The independently corrected genus run (<prefix>_genus/)
+// is kept as a sensitivity analysis.
+process GenusFromCorrectedSpecies {
+    label 'process_low'
+    tag "${prefix}"
+    conda "${params.consensus_taxa_env}"
+    publishDir path: { "${params.batch_corr_dir}/${prefix}_genus_from_species" }, mode: 'copy', overwrite: true
+
+    input:
+    tuple val(prefix), val(rank), path(corrected, stageAs: 'species_corrected')
+    val deps
+
+    output:
+    tuple val(prefix), path("genus_from_corrected_species.tsv"), path("genus_from_corrected_species.status.tsv"), emit: genus
+
+    script:
+    """
+    ${ToolVersions.record(task, params, 'python3:python')}
+    python3 "${params.scripts}/genus_from_corrected_species.py" --corrected_dir species_corrected \
+        --out genus_from_corrected_species.tsv --note genus_from_corrected_species.status.tsv
     """
 }
