@@ -8,6 +8,7 @@ import java.nio.file.Paths
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import java.security.MessageDigest
+import java.time.Instant
 
 /** Own stage publications for one session and keep their previous files out of a resumed run. */
 class RunPublication {
@@ -17,14 +18,28 @@ class RunPublication {
         'krakenuniq_bracken_dir', 'metaphlan4_dir', 'humann3_dir', 'consensus_taxa_dir',
         'decontam_dir', 'batch_corr_dir', 'validation_dir',
     ]
-    private static final List PER_LAUNCH = ['launch_id', 'tracedir']
+    // Settings that say where records go or how much history to keep, not what the run computes: a
+    // same-setting -resume must not see them as changed settings.
+    private static final List PER_LAUNCH = ['launch_id', 'tracedir', 'publication_keep_attempts']
     private final Map<Path, List<Path>> targets
     private final List<FileChannel> locks = []
     private final String attempt
+    private final int keep
 
-    private RunPublication(Map<Path, List<Path>> targets, String runName) {
+    private RunPublication(Map<Path, List<Path>> targets, String runName, int keep) {
         this.targets = targets
         this.attempt = "${runName}-${UUID.randomUUID()}".toString()
+        this.keep = keep
+    }
+
+    /** --publication_keep_attempts: how many quarantined previous attempts to keep (default 1). */
+    static int keepAttempts(Map params) {
+        def raw = params.containsKey('publication_keep_attempts') ? params.publication_keep_attempts : 1
+        def text = raw?.toString()?.trim()
+        if (!(text ==~ /\d+/)) {
+            throw new IllegalArgumentException("--publication_keep_attempts must be a whole number >= 0 (got '${raw}')")
+        }
+        return text.toInteger()
     }
 
     static RunPublication open(Map params, Object sessionId, String runName) {
@@ -56,7 +71,7 @@ class RunPublication {
                 JsonOutput.toJson(settings).getBytes('UTF-8')).encodeHex().toString(),
             inputs: inputs,
         ]
-        def publication = new RunPublication(targets, runName)
+        def publication = new RunPublication(targets, runName, keepAttempts(params))
         try {
             publication.begin(identity)
             return publication
@@ -96,6 +111,7 @@ class RunPublication {
             if (files) {
                 Files.createDirectories(destination)
                 Files.copy(meta.resolve('manifest.json'), destination.resolve('manifest.json'))
+                write(destination.resolve('archived.json'), [archived_at: Instant.now().toString()])
             }
             files.keySet().each { relative ->
                 def archived = destination.resolve('files').resolve(relative)
@@ -103,6 +119,28 @@ class RunPublication {
                 Files.move(owner.resolve(relative), archived)
             }
             if (!Files.exists(meta.resolve('owner.json'))) write(meta.resolve('owner.json'), identity)
+            prune(meta.resolve('quarantine'), keep)
+        }
+    }
+
+    // Review T03 follow-up: every resume moved the previous files into a new quarantine/<attempt>/ and
+    // nothing removed them, so the folder grew by one full copy of the results per resume. Keep the
+    // newest `keep` attempts (archived_at, else the folder's mtime); remove older ones. Only folders this
+    // guard created (they hold its manifest.json) are touched.
+    private static void prune(Path quarantine, int keep) {
+        if (!Files.isDirectory(quarantine, LinkOption.NOFOLLOW_LINKS)) return
+        List<Path> attempts = []
+        Files.list(quarantine).withCloseable { children ->
+            children.forEach { if (Files.isDirectory(it, LinkOption.NOFOLLOW_LINKS) && Files.isRegularFile(it.resolve('manifest.json'))) attempts << it }
+        }
+        def when = { Path dir ->
+            def stamp = read(dir.resolve('archived.json'))?.archived_at
+            stamp ? Instant.parse(stamp.toString()) : Files.getLastModifiedTime(dir).toInstant()
+        }
+        attempts.sort { a, b -> when(b) <=> when(a) }.drop(keep).each { old ->
+            Files.walk(old).withCloseable { walk ->
+                walk.sorted(Comparator.reverseOrder()).forEach { Files.delete(it) }
+            }
         }
     }
 

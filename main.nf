@@ -21,6 +21,7 @@ params.sample_failure_strategy = 'finish'
 // outside the task's conda env or differs from its lockfile pin; warn records it in RUN_REPORT and
 // carries on. Results from a warn run with a mismatch were NOT produced by the pinned tools.
 params.tool_version_check = 'strict'
+params.publication_keep_attempts = 1   // previous results kept in .micoscope-publication/quarantine/ on a resume (T03); 0 = none
 params.save_intermediates = false   // publish intermediate read files too (default: host-depleted reads only)
 
 // Entry point for resuming workflow

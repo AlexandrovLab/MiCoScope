@@ -2,6 +2,11 @@
 
 Not yet released; these are the changes since the last tagged state of `main`.
 
+- **The results-folder quarantine no longer grows on every resume (review T03 follow-up).** Each resume
+  moved the previous results to `.micoscope-publication/quarantine/<attempt>/` and nothing removed them.
+  Only the newest `--publication_keep_attempts` attempts (default 1) are kept; older ones are removed
+  when a run starts. Changing the setting never blocks a resume.
+
 - **Every run writes `RUN_STATUS.txt` (VALID / INVALID / INCOMPLETE) next to `RUN_REPORT.txt` (review T14).**
   A failed provenance check used to leave Nextflow's exit status at 0; drivers can now require VALID
   (snippet in `docs/hpc.md`). A downstream-enforced release-validity record remains v1.1.

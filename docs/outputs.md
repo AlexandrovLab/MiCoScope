@@ -29,8 +29,10 @@ existing output directory. MiCoScope archives the previous recorded files under
 an inventory in `.micoscope-publication/manifest.json`. If the stage directories contain
 files without a matching record, use a fresh output directory to preserve them. This includes
 results folders written by versions before this guard (no `.micoscope-publication/` record):
-resume such a run with a new `--outdir`. Each resume keeps the previous files under
-`.micoscope-publication/quarantine/<attempt>/`; delete old attempts there when they are no longer needed.
+resume such a run with a new `--outdir`. Each resume moves the previous files to
+`.micoscope-publication/quarantine/<attempt>/`. Only the newest `--publication_keep_attempts` attempts
+(default 1) are kept; older ones are removed when a run starts, so the folder no longer grows by a full
+copy of the results on every resume. `0` keeps none; changing this setting never blocks a resume.
 
 Run records are written **outside** the repository, under the launch directory, so
 concurrent runs do not overwrite each other's measurements:
