@@ -83,6 +83,19 @@ confounding_note <- function(meta, batch_col, covars, threshold = 0.8) {
                            "; batch and these effects may not be separable") else NA_character_
 }
 
+# Review S19: "age:numeric,stage:categorical" -> c(age = "numeric", stage = "categorical").
+parse_covariate_types <- function(spec) {
+  if (is.null(spec) || !nzchar(trimws(spec)) || toupper(trimws(spec)) == "NULL") return(character())
+  parts <- trimws(strsplit(spec, ",", fixed = TRUE)[[1]]); parts <- parts[nzchar(parts)]
+  kv <- strsplit(parts, ":", fixed = TRUE)
+  if (any(lengths(kv) != 2L)) stop("--covariate_types entries must be column:numeric or column:categorical (got '", spec, "')")
+  out <- setNames(tolower(trimws(vapply(kv, `[`, "", 2))), trimws(vapply(kv, `[`, "", 1)))
+  if (any(!out %in% c("numeric", "categorical")))
+    stop("--covariate_types: type must be numeric or categorical (got ", paste(unique(out[!out %in% c("numeric", "categorical")]), collapse = ", "), ")")
+  if (anyDuplicated(names(out))) stop("--covariate_types names a column twice")
+  out
+}
+
 prepare_batch_cohort <- function(data, args, covars) {
   tab <- data$otu; meta <- data$meta
   if (anyDuplicated(covars) || args$batch_column %in% covars || any(!nzchar(covars)))
@@ -117,6 +130,13 @@ prepare_batch_cohort <- function(data, args, covars) {
   batch <- trimws(meta[[args$batch_column]])
   exclude(missing_value(batch) | batch == "Unknown", "missing or Unknown batch")
   meta[[args$batch_column]] <- factor(batch)
+  # Review S19: a category stored as numbers (centre 1/2/3, stage 1-4) was fitted as a continuous term.
+  # Declared types win; an undeclared column of whole numbers with <= 10 distinct values is categorical.
+  declared <- parse_covariate_types(args$covariate_types)
+  stray <- setdiff(names(declared), covars)
+  if (length(stray)) message("NOTE: --covariate_types names column(s) that are not covariates in this run, ignored: ",
+                             paste(stray, collapse = ", "))
+  type_rows <- list()
   for (v in covars) {
     values <- trimws(meta[[v]])
     exclude(missing_value(values), paste0("missing covariate: ", v))
@@ -124,8 +144,27 @@ prepare_batch_cohort <- function(data, args, covars) {
     values <- type.convert(values, as.is = TRUE)
     if (is.numeric(values) && any(!is.finite(values[!is.na(values)])))
       stop("Non-finite covariate: ", v)
-    meta[[v]] <- if (is.character(values) || is.logical(values)) factor(values) else values
+    seen <- values[!is.na(values)]
+    k <- length(unique(seen))
+    if (!is.na(declared[v]) && declared[[v]] == "numeric") {
+      if (!is.numeric(values)) stop("Covariate ", v, " is declared numeric but holds non-numeric values")
+      used <- "numeric"; basis <- "declared"
+    } else if (!is.na(declared[v]) && declared[[v]] == "categorical") {
+      used <- "categorical"; basis <- "declared"
+    } else if (is.numeric(values) && all(abs(seen - round(seen)) < 1e-9) && k <= 10L) {
+      used <- "categorical"
+      basis <- sprintf("undeclared: whole numbers, %d distinct values (declare %s:numeric to keep it continuous)", k, v)
+    } else if (is.numeric(values)) {
+      used <- "numeric"; basis <- "undeclared: numeric"
+    } else {
+      used <- "categorical"; basis <- "undeclared: text"
+    }
+    meta[[v]] <- if (used == "categorical") factor(as.character(values)) else values
+    type_rows[[v]] <- data.frame(covariate = v, type = used, distinct_values = k, basis = basis,
+                                 stringsAsFactors = FALSE)
   }
+  covariate_types <- if (length(type_rows)) do.call(rbind, type_rows) else
+    data.frame(covariate = character(), type = character(), distinct_values = integer(), basis = character())
   sizes <- table(droplevels(meta[ledger$status == "included", args$batch_column]))
   small <- names(sizes)[sizes < 5L]
   exclude(as.character(meta[[args$batch_column]]) %in% small, "batch has fewer than 5 eligible samples")
@@ -212,7 +251,7 @@ prepare_batch_cohort <- function(data, args, covars) {
   if (!is.na(conf)) message("NOTE: ", conf)
   list(otu = tab, meta = meta, sample_type_note = sample_type_note, sample_type_blocked = sample_type_blocked,
        covariates = covars, confounding_note = conf,
-       depth_summary = depth_summary)
+       depth_summary = depth_summary, covariate_types = covariate_types)
 }
 
 assert_same_matrix_ids <- function(x, reference) {

@@ -10,6 +10,7 @@ consensus/Bracken when decontamination is off, or from an existing table with
 | Parameter | Default | Meaning |
 |---|---|---|
 | `--batch_corr_covariates` | `age_diag,sex,bmi` | comma-separated metadata columns ConQuR adjusts for. Every named column must exist in the metadata, or the run stops with a named error |
+| `--batch_corr_covariate_types` | `age_diag:numeric,bmi:numeric` | `column:numeric` or `column:categorical` per covariate (review S19). A covariate not declared that holds only whole numbers with at most 10 distinct values (centre 1/2/3, stage 1-4) is treated as categorical, not as a number on a line; names that are not covariates are ignored. The type used for each covariate, and why, is in `corrected/batch_covariate_types.tsv` |
 | `--batch_corr_method` | `tune` | `tune` (auto-phased Tune_ConQuR) or `vanilla` (default ConQuR settings). Nothing else is accepted: ComBat is not implemented |
 | `--phase` | `auto` | only `auto` is implemented: phase 1 (16 settings), then phase 3 if phase 1 did not reduce the batch effect enough |
 | `--r2_threshold` | `0.25` | phase 1 is accepted if it cuts the batch R² by at least this fraction |

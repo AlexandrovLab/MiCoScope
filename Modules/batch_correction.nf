@@ -87,6 +87,7 @@ process BatchCorrection {
     def depth_flag = (params.batch_corr_depth_covariate.toString().trim().toLowerCase() in ['true', 'yes', 'on', '1']) ? "--depth_covariate" : ""
     // Extra before/after effect-size comparison on a named metadata column; none by default.
     def effect_arg = params.batch_corr_effect_column ? "--effect_column \"${params.batch_corr_effect_column}\"" : ""
+    def types_arg = params.batch_corr_covariate_types ? "--covariate_types \"${params.batch_corr_covariate_types}\"" : ""
     """
     ${ToolVersions.record(task, params, 'Rscript:r-base')}
     export R_LIBS="\$CONDA_PREFIX/lib/R/library"
@@ -121,6 +122,7 @@ process BatchCorrection {
         ${depth_flag} \\
         ${patient_arg} \\
         ${effect_arg} \\
+        ${types_arg} \\
         --phase ${params.phase} \\
         --r2_threshold ${params.r2_threshold} \\
         --method ${method_flag} \\

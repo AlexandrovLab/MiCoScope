@@ -809,6 +809,8 @@ parser$add_argument("--patient_from_tcga_barcode", action = "store_true", defaul
                     help = "use the first 12 characters of the sample ID (TCGA-XX-XXXX) as the patient")
 parser$add_argument("--no_protect_sample_type", action = "store_true", default = FALSE,
                     help = "do not add sample type as a protected covariate when several types remain (recorded)")
+parser$add_argument("--covariate_types", type = "character", default = NULL,
+                    help = "column:numeric|categorical,... (review S19); undeclared whole-number columns with <= 10 distinct values are categorical")
 parser$add_argument("--depth_covariate", action = "store_true", default = FALSE,
                     help = "add log10 total count per sample (log_depth) as a covariate (off by default)")
 parser$add_argument("--include_controls", action = "store_true", default = FALSE,
@@ -866,6 +868,14 @@ data <- prepare_batch_cohort(loaded, args, covariate_vector)
 otu_raw <- data$otu
 meta <- data$meta
 covariate_vector <- data$covariates   # may now include sample_type_protected and log_depth
+# Review S19: the type each covariate entered the model as, and why.
+if (!is.null(data$covariate_types) && nrow(data$covariate_types)) {
+  write.table(data$covariate_types, file.path(corr_dir, "batch_covariate_types.tsv"), sep = "\t",
+              quote = FALSE, row.names = FALSE)
+  for (i in seq_len(nrow(data$covariate_types)))
+    cat(sprintf("INFO: covariate %s used as %s (%s)\n", data$covariate_types$covariate[i],
+                data$covariate_types$type[i], data$covariate_types$basis[i]))
+}
 args$depth_summary <- data$depth_summary
 # Patient of each sample, from --patient_column or, with --patient_from_tcga_barcode, the first 12
 # characters of the sample ID (TCGA-XX-XXXX). NULL when neither is given.

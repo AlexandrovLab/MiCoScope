@@ -137,6 +137,10 @@ params.batch_corr_covariates = "age_diag,sex,bmi"  // Metadata columns ConQuR ad
 params.tumor_only = false  // have matched tumor/normal, keep both
 params.phase = "auto"
 params.batch_corr_seed = 1
+// Review S19: covariate types, column:numeric|categorical. Undeclared whole-number columns with <= 10
+// distinct values are treated as categorical (recorded in batch_covariate_types.tsv). The defaults
+// keep age and BMI continuous in small cohorts; names that are not covariates are ignored.
+params.batch_corr_covariate_types = "age_diag:numeric,bmi:numeric"
 params.r2_threshold = 0.25
 params.bracken_read_length = 'auto'  // auto: per sample, the kmer_distrib length closest to the sample's median read
                                       // length (recorded in <sample>.bracken_read_length.tsv). An integer forces

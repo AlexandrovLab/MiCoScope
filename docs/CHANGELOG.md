@@ -2,6 +2,11 @@
 
 Not yet released; these are the changes since the last tagged state of `main`.
 
+- **Batch-correction covariate types are declared, and number-coded categories are no longer fitted as
+  numbers (review S19); can change batch-correction results.** `--batch_corr_covariate_types`
+  (default `age_diag:numeric,bmi:numeric`); an undeclared whole-number covariate with <= 10 distinct
+  values is categorical. Each covariate's type and reason: `corrected/batch_covariate_types.tsv`.
+
 - **`--decontam_min_depth` applies a library minimum to every sample (review S16).** `--decontam_min_library`
   only checks samples that are all-zero after `--decontam_min_abundance`, so of two equally shallow
   libraries the one that kept a taxon stayed in the prevalence test. The new option (default 0, off)

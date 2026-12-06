@@ -151,6 +151,37 @@ capture.output(r <- run_auto_phase(tab40, meta40, "batch", "age", tempdir(), 0.2
 test("R03 integration-fixture case: phase 1 R2 -0.0061 (p 0.998) is corrected",
      stopifnot(r$decision == "corrected", r$phase_used == 1, grepl("ranked as 0", r$decision_reason)))
 
+# ---------------------------------------------------------------- covariate types (review S19)
+tt <- parse_covariate_types("age:numeric, stage:categorical")
+test("S19 covariate type spec parses", stopifnot(identical(tt, c(age = "numeric", stage = "categorical"))))
+test("S19 bad type stops", stopifnot(inherits(try(parse_covariate_types("age:ordinal"), silent = TRUE), "try-error")))
+s19 <- function(types) {
+  n <- 40L
+  ids <- sprintf("C%02d", seq_len(n))
+  otu <- as.data.frame(matrix(5L, n, 3, dimnames = list(ids, c("a", "b", "c"))))
+  meta <- data.frame(batch = rep(c("b1", "b2"), each = n / 2), stage = rep(1:4, 10), age = 30 + seq_len(n),
+                     centre_name = rep(c("X", "Y"), n / 2), score = rep(c(0.5, 1.5), n / 2), row.names = ids)
+  a <- list(batch_column = "batch", type_column = "type", tumor_only = FALSE, control_values = NULL,
+            include_controls = FALSE, covariate_types = types, protect_sample_type = FALSE,
+            prefix = file.path(out, "s19", "x"))
+  dir.create(dirname(a$prefix), recursive = TRUE, showWarnings = FALSE)
+  assign("args", a, envir = globalenv())
+  suppressMessages(prepare_batch_cohort(list(otu = otu, meta = meta, unused_metadata = character()), a,
+                                        c("stage", "age", "centre_name", "score")))
+}
+p19 <- tryCatch(s19(NULL), error = function(e) e)
+if (inherits(p19, "error")) cat("S19 fixture error:", conditionMessage(p19), "\n")
+ty <- setNames(p19$covariate_types$type, p19$covariate_types$covariate)
+test("S19 undeclared stage 1-4 becomes categorical; age stays numeric; text categorical; decimals numeric",
+     stopifnot(is.factor(p19$meta$stage), nlevels(p19$meta$stage) == 4L, is.numeric(p19$meta$age),
+               identical(unname(ty[c("stage", "age", "centre_name", "score")]), c("categorical", "numeric", "categorical", "numeric")),
+               grepl("4 distinct values", p19$covariate_types$basis[p19$covariate_types$covariate == "stage"])))
+p19b <- s19("stage:numeric,bmi:numeric")
+test("S19 declared numeric keeps stage continuous; a declared non-covariate is ignored",
+     stopifnot(is.numeric(p19b$meta$stage), p19b$covariate_types$basis[p19b$covariate_types$covariate == "stage"] == "declared"))
+test("S19 declaring text as numeric stops",
+     stopifnot(inherits(try(s19("centre_name:numeric"), silent = TRUE), "try-error")))
+
 # ---------------------------------------------------------------- correction cohort: controls and mixed types
 set.seed(1)
 types <- rep(c("Primary Tumor", "Primary Tumor", "Solid Tissue Normal", "Blood Derived Normal"), 8)
