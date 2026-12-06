@@ -2,6 +2,10 @@
 
 Not yet released; these are the changes since the last tagged state of `main`.
 
+- **What a default call means is stated with the outputs (review S30).** `consensus_status.tsv` gains an
+  `evidence` line (pass-through: Bracken estimates only; consensus: cohort-level genus agreement, species
+  are Bracken estimates, no alignment check unless validation ran), and the README has a section on it.
+
 - **Genus = sum of the corrected species (review S23).** New `<prefix>_genus_from_species/` output:
   the species run's downstream table summed to genus, with its samples. The independently corrected
   genus run stays as a labelled sensitivity analysis.

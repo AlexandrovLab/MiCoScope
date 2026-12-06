@@ -219,6 +219,12 @@ status = [
     ("species_rows_out", len(bracken_species_output)),
     ("species_result", "nonempty" if bracken_species_output[species_sample_cols].gt(0).any().any() else "valid_empty"),
     ("species_without_genus_dropped", species_without_genus),
+    # Review S30: what a call in these tables does and does not establish, next to the tables.
+    ("evidence", "Bracken estimates only: no cross-profiler check and no per-taxon alignment check in this table "
+                 "(not independently validated)" if passthrough else
+                 "genera seen by both profilers in >= min_samples_per_profiler shared profiles (cohort level, not "
+                 "per sample); species are Bracken estimates within those genera; no per-taxon alignment check unless "
+                 "alignment validation ran (see alignment_validation_status.tsv); not independently validated"),
 ]
 pd.DataFrame(status, columns=["key", "value"]).to_csv(args.output_status, sep="\t", index=False)
 

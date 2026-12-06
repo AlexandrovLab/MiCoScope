@@ -151,6 +151,23 @@ Boolean flags accept only `true` or `false`.
 | Run on TSCC, Slurm, Biowulf, PBS, LSF or SGE | [HPC guide](docs/hpc.md) |
 | Find a specific output file or QC column | [Outputs](docs/outputs.md) |
 
+## What a call means by default
+
+With the defaults, a taxon in the output is a **Bracken estimate** (KrakenUniq classification, Bracken
+re-estimation at its 2-read threshold) that passed the cohort-level consensus: its genus was also seen by
+MetaPhlAn in at least 1% of the samples both profilers covered (one sample when 2-100 samples are shared),
+not necessarily in the same sample. That is not independent per-taxon evidence:
+
+- With fewer than two samples cleared for MetaPhlAn, consensus does not run and Bracken is passed through
+  unfiltered (`consensus_status.tsv`: `mode bracken_passthrough`).
+- Alignment validation is off by default (`--run_alignment_validation`); without it no taxon has
+  alignment support from the run.
+- `consensus_status.tsv` states the route and, under `evidence`, what the calls in that run establish;
+  the cohort report shows both. Do not describe default or pass-through calls as independently validated.
+
+For species-level claims, run alignment validation and use `validated.high_confidence.species.tsv`
+(see [alignment validation](docs/running/alignment_validation.md)).
+
 ## Example results
 
 Every run writes a self-contained HTML cohort report, `QC_SUMMARY/cmp_cohort_report.html`. It opens
