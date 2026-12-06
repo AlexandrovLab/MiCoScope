@@ -1493,6 +1493,8 @@ workflow {
         // library and module paths unless they are dropped here: with the TSCC login
         // LD_LIBRARY_PATH it died on `import hashlib` (ascat's libcrypto) and RUN_REPORT was never
         // written while the run reported success. `env -u` drops them; -s ignores ~/.local.
+        def finaliseExit = null
+        def finaliseProblem = null
         try {
             def finalise = [
                 'env', '-u', 'LD_LIBRARY_PATH', '-u', 'PYTHONPATH', '-u', 'PYTHONHOME',
@@ -1515,6 +1517,7 @@ workflow {
             ]
             def proc = finalise.execute()
             proc.waitForProcessOutput(System.out, System.err)
+            finaliseExit = proc.exitValue()
             // Its exit status used to be ignored. Non-zero: the record or RUN_REPORT is
             // incomplete, or (--tool_version_check strict) a task's tool-version record shows a tool
             // that is not the pinned build -- RUN_REPORT's TOOL VERSION MISMATCH section says which.
@@ -1525,7 +1528,27 @@ workflow {
             }
         }
         catch (Exception problem) {
+            finaliseProblem = problem.message
             System.err.println("WARN: could not finalise the provenance record: ${problem.message}")
+        }
+        // Review T14: one machine-readable verdict next to the outputs. Nextflow's exit status reflects the
+        // workflow only; a failed provenance check (tool-version mismatch, incomplete record) left it 0.
+        // First line VALID | INVALID | INCOMPLETE; drivers should require VALID (docs/hpc.md).
+        try {
+            def verdict = !(wfMeta.success as boolean) ? 'INCOMPLETE' :
+                          (finaliseExit == 0 && finaliseProblem == null) ? 'VALID' : 'INVALID'
+            def why = verdict == 'INCOMPLETE' ? "workflow did not complete successfully (exit status ${wfMeta.exitStatus})" :
+                      verdict == 'VALID' ? 'workflow succeeded and the provenance record passed its checks' :
+                      (finaliseProblem != null ? "provenance record could not be finalised: ${finaliseProblem}" :
+                       "provenance check failed (finalize_provenance.py exit ${finaliseExit}): see TOOL VERSION MISMATCH in RUN_REPORT.txt")
+            def text = "${verdict}\n${why}\nsession ${wfMeta.sessionId}_${wfMeta.runName}\n"
+            // Next to RUN_REPORT.txt (pipeline_info/<launch_id>/, pipeline_info/latest/), not in the results
+            // root, whose inventory the publication guard owns.
+            def dir = new File("${tracedirOut}")
+            if (dir.isDirectory() || dir.mkdirs()) new File(dir, 'RUN_STATUS.txt').text = text
+            if (verdict != 'VALID') System.err.println("RUN STATUS: ${verdict} -- ${why}")
+        } catch (Exception problem) {
+            System.err.println("ERROR: could not write RUN_STATUS.txt: ${problem.message}")
         }
         publication?.close()
     }

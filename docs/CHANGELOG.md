@@ -2,6 +2,10 @@
 
 Not yet released; these are the changes since the last tagged state of `main`.
 
+- **Every run writes `RUN_STATUS.txt` (VALID / INVALID / INCOMPLETE) next to `RUN_REPORT.txt` (review T14).**
+  A failed provenance check used to leave Nextflow's exit status at 0; drivers can now require VALID
+  (snippet in `docs/hpc.md`). A downstream-enforced release-validity record remains v1.1.
+
 - **skani 0.4.0 in the validation environment (review D06).** Same 91 pairs, identical ANI and the same
   dedup / anchor / group decisions as 0.3.1 on 20 public genomes.
 

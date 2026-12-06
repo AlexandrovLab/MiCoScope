@@ -137,3 +137,19 @@ See [batch setup and reproducibility](running/batch_setup_and_reproducibility.md
 
 ---
 [Back to the README](../README.md)
+
+## Checking that a run is valid, not only finished (review T14)
+
+Nextflow's exit status reflects the workflow only. At the end of every run MiCoScope also checks its
+provenance record (tool versions as run, database fingerprints, output inventory) and writes the verdict
+to `pipeline_info/latest/RUN_STATUS.txt`: first line `VALID`, `INVALID` (workflow finished, provenance
+check failed: see `TOOL VERSION MISMATCH` in `RUN_REPORT.txt`) or `INCOMPLETE` (workflow failed), then the
+reason. A driver script should require both:
+
+```bash
+nextflow run AlexandrovLab/MiCoScope ... --outdir results
+rc=$?
+[[ $rc -eq 0 && "$(head -1 results/pipeline_info/latest/RUN_STATUS.txt 2>/dev/null)" == VALID ]] || exit 1
+```
+
+(`--tracedir` moves `pipeline_info/`; read `RUN_STATUS.txt` from there.)

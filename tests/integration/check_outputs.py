@@ -247,6 +247,9 @@ def run_a(fx, run, expected):
     check("A: RUN_REPORT TOOL VERSION MISMATCH names only the krakenuniq stub, as not blocking",
           entries == ["OUTSIDE_ENV krakenuniq"] and "listed, not blocking" in mismatch,
           f"{entries}")
+    status = info(run) / "RUN_STATUS.txt"
+    first = status.read_text().splitlines()[0] if status.exists() else None
+    check("A: RUN_STATUS.txt says VALID (review T14)", first == "VALID", f"{first}")
 
 
 def run_b(fx, run, expected, batch_correction):
