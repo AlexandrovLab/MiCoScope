@@ -2,6 +2,13 @@
 
 Not yet released; these are the changes since the last tagged state of `main`.
 
+- **Batch-correction report: per-taxon effect changes, lost taxa counted (reviews S21, S22).** The
+  summed "kept" figure now counts a strong taxon gone from one group after correction as 0 instead of
+  dropping it; the report adds attenuated / inflated / similar / sign-flip / lost / newly two-fold
+  counts, the share moving by more than 1 log2 unit and the rank correlation of the effects, and any of
+  them can raise the review flag (a sum can hide opposing changes: 4, 2 -> 0.1, 5.9). The effect-size
+  table gains `log2_change` and `change_class` per taxon.
+
 - **Batch-correction covariate types are declared, and number-coded categories are no longer fitted as
   numbers (review S19); can change batch-correction results.** `--batch_corr_covariate_types`
   (default `age_diag:numeric,bmi:numeric`); an undeclared whole-number covariate with <= 10 distinct

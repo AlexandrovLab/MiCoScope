@@ -270,6 +270,19 @@ test("effect sizes: tumour value is group A, log2 ratio of mean relative abundan
                identical(e$log2_ratio_before, e$log2_ratio_after)))
 write_effect_sizes(list(raw = raw, ConQuR_tuned = raw), data.frame(type = rep("Primary Tumor", 4), row.names = rownames(raw)), "type", "Primary Tumor", ef)
 test("effect sizes: one sample type gives a reason, not an error", stopifnot(grepl("^not computed: needs exactly two", read.delim(ef)$status)))
+# Reviews S21/S22: per-taxon change class. tC present in both groups before, gone from the normals after
+# (lost_after); tB's effect reversed (sign_flip).
+raw3 <- cbind(raw, tC = c(3, 3, 3, 3))
+after3 <- cbind(raw[, "tA", drop = FALSE], tB = 0, tC = c(3, 3, 0, 0))
+after3[, "tB"] <- c(9, 9, 1, 1)
+ef3 <- file.path(out, "effects3.tsv")
+write_effect_sizes(list(raw = raw3, ConQuR_tuned = after3), mt, "type", "Primary Tumor", ef3)
+e3 <- read.delim(ef3)
+cl <- setNames(e3$change_class, e3$taxon)
+test("S21/S22 per-taxon change class: sign_flip, lost_after, classes valid",
+     stopifnot(cl[["tB"]] == "sign_flip", cl[["tC"]] == "lost_after",
+               all(cl %in% c("similar", "attenuated", "inflated", "sign_flip", "lost_after", "emerged_after", "not_estimable")),
+               all(c("log2_change", "change_class") %in% names(e3))))
 
 # ---------------------------------------------------------------- effect sizes for a user-named column
 # Tumour-only: sample type has one value, the named column two (s4 missing, left out of this comparison only).

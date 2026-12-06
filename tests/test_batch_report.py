@@ -251,6 +251,31 @@ class BatchPanel(unittest.TestCase):
         e, _ = BR.effect_summary(BR.read(bundle(self.tmp, effects=[("t1", 2.0, 1.9), ("t2", -1.0, -0.95)]) / "batch_correction_effect_sizes.tsv"))
         self.assertFalse(e["review"])
 
+    def test_s22_cancellation_is_flagged(self):
+        # Ludmil's example: 4, 2 -> 0.1, 5.9 keeps 100% of the summed size, yet both taxa moved 3.9 log2.
+        e, _ = BR.effect_summary(BR.read(bundle(self.tmp, effects=[("t1", 4.0, 0.1), ("t2", 2.0, 5.9)]) / "batch_correction_effect_sizes.tsv"))
+        self.assertAlmostEqual(e["kept"], 1.0)
+        self.assertEqual(e["flips"], 0)
+        self.assertEqual(e["classes"], {"attenuated": 1, "inflated": 1})
+        self.assertEqual(e["moved_share"], 1.0)
+        self.assertTrue(e["review"])
+
+    def test_s21_lost_taxon_counts_as_zero_and_flags(self):
+        # t2 is gone from one group after correction (no ratio): it used to vanish from the figure.
+        e, _ = BR.effect_summary(BR.read(bundle(self.tmp, effects=[("t1", 2.0, 1.9), ("t2", -2.0, "NA")]) / "batch_correction_effect_sizes.tsv"))
+        self.assertEqual([t for t, _, _ in e["lost"]], ["t2"])
+        self.assertAlmostEqual(e["kept"], 1.9 / 4.0)                    # 0 for the lost taxon, not dropped
+        self.assertTrue(e["review"])
+        html = BR.render([bundle(self.tmp, effects=[("t1", 2.0, 1.9), ("t2", -2.0, "NA")])])
+        self.assertIn("1 lost from one group (counted as 0 above)", html)
+
+    def test_s22_rank_correlation_and_emerged(self):
+        effects = [("t1", 3.0, 2.9), ("t2", 2.0, 2.1), ("t3", -1.5, -1.4), ("t4", "NA", 2.5)]
+        e, _ = BR.effect_summary(BR.read(bundle(self.tmp, effects=effects) / "batch_correction_effect_sizes.tsv"))
+        self.assertAlmostEqual(e["rank_corr"], 1.0)
+        self.assertEqual([t for t, _, _ in e["emerged"]], ["t4"])
+        self.assertTrue(e["review"])
+
     def test_effect_size_not_computed_reason_shown(self):
         html = BR.render([bundle(self.tmp)])
         self.assertIn("not computed: needs exactly two sample types (found 1).", html)

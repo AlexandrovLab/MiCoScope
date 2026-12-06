@@ -197,3 +197,11 @@ Both upstream SHA and local patch identity are checked before the batch script r
 recorded in `batch_correction_run_settings.tsv` along with the actual vegan version.
 Existing manually created environments must be rebuilt with `scripts/setup_batch_env.sh`
 into a new prefix; they are not modified automatically.
+
+**Effect-size check (reviews S21, S22).** `batch_correction_effect_sizes.tsv` gives, per taxon, the log2
+ratio of mean relative abundance between the two sample types before and after correction, its change,
+and a class: `similar` (within 1 log2 unit), `attenuated`, `inflated`, `sign_flip`, `lost_after` (in both
+groups before, gone from one after) or `emerged_after`. The report's summed figure counts lost taxa as
+0, and the report also gives the per-class counts, the share of taxa moving by more than 1 log2 unit and
+the rank correlation of the effects before vs after, because a sum can hide opposing changes. All cutoffs
+are provisional. ConQuR's own tuning scores candidates on raw counts, not relative abundances.

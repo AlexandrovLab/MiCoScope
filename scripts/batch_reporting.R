@@ -99,7 +99,8 @@ write_effect_sizes <- function(tables, meta, group_col, tumour_values, path, app
   put <- function(df) write.table(cbind(df, protected_covariate = protected), path, sep = "\t", quote = FALSE,
                                   row.names = FALSE, na = "NA", append = append, col.names = !append)
   empty <- function(reason) put(data.frame(taxon = NA, group_column = if (is.null(group_col)) NA else group_col,
-    group_a = NA, group_b = NA, log2_ratio_before = NA, log2_ratio_after = NA, status = paste("not computed:", reason)))
+    group_a = NA, group_b = NA, log2_ratio_before = NA, log2_ratio_after = NA, status = paste("not computed:", reason),
+    log2_change = NA, change_class = NA))
   if (!is.null(reason)) return(invisible(empty(reason)))
   if (is.na(after_tag)) return(invisible(empty("no table used downstream")))
   if (length(groups) != 2L) return(invisible(empty(sprintf("needs exactly two %s (found %d)", what, length(groups)))))
@@ -111,8 +112,16 @@ write_effect_sizes <- function(tables, meta, group_col, tumour_values, path, app
     ifelse(ma > 0 & mb > 0, log2(ma / mb), NA_real_)
   }
   before <- ratio(tables$raw); after <- ratio(tables[[after_tag]])[names(before)]
+  # Reviews S21/S22: per taxon, how the effect moved (same classes as batch_report.py, tolerance 1 log2).
+  cls <- ifelse(is.na(before) & is.na(after), "not_estimable",
+         ifelse(is.na(before), "emerged_after",
+         ifelse(is.na(after), "lost_after",
+         ifelse(before != 0 & after != 0 & sign(before) != sign(after), "sign_flip",
+         ifelse(abs(after - before) <= 1, "similar",
+         ifelse(abs(after) < abs(before), "attenuated", "inflated"))))))
   put(data.frame(taxon = names(before), group_column = group_col, group_a = a, group_b = b,
-                 log2_ratio_before = before, log2_ratio_after = after, status = "computed"))
+                 log2_ratio_before = before, log2_ratio_after = after, status = "computed",
+                 log2_change = after - before, change_class = cls))
   invisible(TRUE)
 }
 

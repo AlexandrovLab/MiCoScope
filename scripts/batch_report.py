@@ -13,6 +13,7 @@ validated threshold), or rose by at least 20% and 0.01 with p < 0.05 after, or i
 avoids reading the rise that removing batch variation causes in every other R2 as a change. Every
 covariate's change is shown either way.
 """
+import collections
 import csv
 import hashlib
 import html
@@ -27,6 +28,8 @@ REVIEW_DROP = 0.20      # provisional; the pipeline's existing covariate-warning
 REVIEW_ALPHA = 0.05
 REVIEW_RISE_ABS = 0.01   # provisional: a rise in share must also be at least this large
 STRONG_LOG2 = 1.0       # provisional: taxa with at least a two-fold difference before correction
+TOLERANCE_LOG2 = 1.0    # provisional (review S22): a per-taxon log2 ratio moving by more than this changed materially
+REVIEW_MOVED = 0.10     # provisional: review when at least this share of the strong taxa moved by more than the tolerance
 MIXED_WARNING = ('In a synthetic check (2026-11-17), leaving sample type unprotected while it overlapped with batch '
                  'shrank a known tissue difference, and the covariate R2 did not show it.')
 DEPTH_NOTE = ('If batches differ in depth, correction can remove part of a true biological difference. Adding depth as a '
@@ -193,19 +196,71 @@ def term_table(rows):
     return f'<div class="table-wrap"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
 
 
+def change_class(x, y):
+    """Per-taxon change of the log2 ratio across correction (review S22)."""
+    if x is None and y is None:
+        return 'not_estimable'
+    if x is None:
+        return 'emerged_after'          # absent from a group before, present in both after
+    if y is None:
+        return 'lost_after'             # present in both groups before, gone from one after (S21)
+    if x != 0 and y != 0 and (x > 0) != (y > 0):
+        return 'sign_flip'
+    if abs(y - x) <= TOLERANCE_LOG2:
+        return 'similar'
+    return 'attenuated' if abs(y) < abs(x) else 'inflated'
+
+
+def spearman(xs, ys):
+    """Rank correlation (average ranks for ties); None below 3 pairs."""
+    if len(xs) < 3:
+        return None
+    def ranks(v):
+        order = sorted(range(len(v)), key=lambda i: v[i]); r = [0.0] * len(v); i = 0
+        while i < len(v):
+            j = i
+            while j + 1 < len(v) and v[order[j + 1]] == v[order[i]]:
+                j += 1
+            for k in range(i, j + 1):
+                r[order[k]] = (i + j) / 2 + 1
+            i = j + 1
+        return r
+    rx, ry = ranks(xs), ranks(ys)
+    mx, my = sum(rx) / len(rx), sum(ry) / len(ry)
+    cov = sum((a - mx) * (b - my) for a, b in zip(rx, ry))
+    sx = math.sqrt(sum((a - mx) ** 2 for a in rx)); sy = math.sqrt(sum((b - my) ** 2 for b in ry))
+    return cov / (sx * sy) if sx and sy else None
+
+
 def effect_summary(rows):
-    """Sample-type comparison before/after. Taxa with |log2 ratio| >= 1 before correction count as strong."""
+    """Sample-type comparison before/after. Taxa with |log2 ratio| >= 1 before correction count as strong.
+
+    Reviews S21/S22: a strong taxon gone from one group after correction (no ratio) used to drop out of
+    the summed figure; it now counts as 0 (lost). An aggregate can hide opposing changes (4, 2 -> 0.1,
+    5.9 keeps 100% of the sum), so per-taxon classes, the share that moved by more than the tolerance,
+    and the rank correlation of the effects are reported, and any of them can raise the review flag."""
     if not rows or rows[0]['status'] != 'computed':
         return None, (rows[0]['status'] if rows else 'not computed: no effect-size file')
     a, b, col = rows[0]['group_a'], rows[0]['group_b'], rows[0]['group_column']
     pairs = [(r['taxon'], value(r['log2_ratio_before']), value(r['log2_ratio_after'])) for r in rows]
-    strong = [(t, x, y) for t, x, y in pairs if x is not None and y is not None and abs(x) >= STRONG_LOG2]
+    strong = [(t, x, y) for t, x, y in pairs if x is not None and abs(x) >= STRONG_LOG2]
+    emerged = [(t, x, y) for t, x, y in pairs if x is None and y is not None and abs(y) >= STRONG_LOG2]
+    base = {'a': a, 'b': b, 'col': col, 'strong': [], 'kept': None, 'flips': 0, 'lost': [], 'emerged': emerged,
+            'classes': {}, 'moved_share': None, 'rank_corr': None, 'review': bool(emerged)}
     if not strong:
-        return {'a': a, 'b': b, 'col': col, 'strong': [], 'kept': None, 'flips': 0, 'review': False}, None
-    kept = sum(abs(y) for _, _, y in strong) / sum(abs(x) for _, x, _ in strong)
-    flips = sum((x > 0) != (y > 0) for _, x, y in strong)
-    return {'a': a, 'b': b, 'col': col, 'strong': strong, 'kept': kept, 'flips': flips,
-            'review': kept <= 1 - REVIEW_DROP or flips > 0}, None
+        return base, None
+    classes = collections.Counter(change_class(x, y) for _, x, y in strong)
+    paired = [(t, x, y) for t, x, y in strong if y is not None]
+    lost = [(t, x, y) for t, x, y in strong if y is None]
+    kept = sum(abs(y) for _, _, y in paired) / sum(abs(x) for _, x, _ in strong)
+    flips = classes['sign_flip']
+    moved = sum(1 for _, x, y in paired if abs(y - x) > TOLERANCE_LOG2) + len(lost)
+    moved_share = moved / len(strong)
+    rank_corr = spearman([x for _, x, _ in paired], [y for _, _, y in paired])
+    review = kept <= 1 - REVIEW_DROP or flips > 0 or bool(lost) or bool(emerged) or moved_share >= REVIEW_MOVED
+    base.update(strong=strong, kept=kept, flips=flips, lost=lost, classes=dict(classes),
+                moved_share=moved_share, rank_corr=rank_corr, review=review)
+    return base, None
 
 
 def protection_line(rows):
@@ -225,12 +280,24 @@ def effect_block(rows, title='Sample-type comparison'):
     extra = protection_line(rows) if named else ''
     head = (f'<h3>{title}: {esc(e["a"])} vs {esc(e["b"])} ({esc(e["col"])})</h3>') + extra
     if not e['strong']:
+        if e['emerged']:
+            return head + (f'<p>Review needed: no taxon differed at least two-fold before correction, but '
+                           f'{len(e["emerged"])} taxa absent from one group before differ at least two-fold after.</p>')
         return head + '<p>No taxon differed at least two-fold before correction; nothing to compare.</p>'
+    c = e['classes']
     look = ('Review needed: ' if e['review'] else 'No review flag: ') + (
         f'{len(e["strong"])} taxa differed at least two-fold before correction; after correction their summed '
         f'absolute log2 ratio is {100 * e["kept"]:.0f}% of the value before, and {e["flips"]} changed direction.')
-    rule = ('“Review needed” here marks a fall of at least 20% in this summed size or any change of direction '
-            '(provisional rule, not validated).')
+    per_taxon = (f' Per taxon (reviews S21, S22): {len(e["lost"])} lost from one group (counted as 0 above), '
+                 f'{c.get("attenuated", 0)} attenuated, {c.get("inflated", 0)} inflated, {c.get("similar", 0)} similar '
+                 f'(within {TOLERANCE_LOG2:g} log2 unit), {len(e["emerged"])} newly two-fold; '
+                 f'{100 * e["moved_share"]:.0f}% moved by more than {TOLERANCE_LOG2:g} log2 unit; rank correlation of '
+                 f'the effects before vs after: ' + (f'{e["rank_corr"]:.2f}.' if e['rank_corr'] is not None else 'n/a (fewer than 3 taxa).'))
+    rule = ('“Review needed” here marks a fall of at least 20% in this summed size, any change of direction, any '
+            f'lost or newly two-fold taxon, or at least {100 * REVIEW_MOVED:.0f}% of the taxa moving by more than '
+            f'{TOLERANCE_LOG2:g} log2 unit (provisional rule, not validated). A summed figure alone can hide '
+            'opposing changes.')
+    look += per_taxon
     top = sorted(e['strong'], key=lambda t: -abs(t[1]))[:15]
     table = ('<div class="table-wrap"><table><thead><tr><th>Taxon</th><th>log2 ratio before</th><th>log2 ratio after</th>'
              '</tr></thead><tbody>' + ''.join(f'<tr><td>{esc(t)}</td><td>{fmt(x, 2)}</td><td>{fmt(y, 2)}</td></tr>'
